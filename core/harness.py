@@ -112,7 +112,7 @@ class Harness:
 
         cap = self.authority.mint(instruction=intent, policy=policy)
         claim_list = list(claims if claims is not None else [sc.claim for sc in self.memory.all_claims()])
-        proposal = self.planner.plan(intent, claim_list, cap)
+        proposal = self._propose(intent, claim_list, cap)
 
         if proposal is None:
             self.memory.append_audit(
@@ -158,6 +158,22 @@ class Harness:
             intent=intent, capability=cap, proposal=proposal, result=result, claims=claim_list
         )
 
+    def _propose(self, intent: str, claims: Sequence[Claim], cap: Capability):
+        """Ask the model for the smallest thing it can reliably produce.
+
+        A real model is asked for path and value only; the ids are bound from the
+        capability the harness just minted. A scripted or test backend, which
+        can produce a whole Proposal deterministically, keeps using the full
+        contract so the scenarios and the docs keep describing it exactly.
+        """
+        # Opt IN to the small contract, rather than opting out of it. A test
+        # double or a replay backend should get the full contract by default;
+        # only a backend that declares itself a language model gets the smaller
+        # ask, because only a language model needs it.
+        if getattr(self.planner, "uses_small_contract", False):
+            return self.planner.plan_file(intent, claims, cap)
+        return self.planner.plan(intent, claims, cap)
+
     def _persist(self, result: CommitResult, proposal: Proposal, prior_text: str | None) -> str | None:
         """Write the committed value to disk. Returns an error string, or None.
 
@@ -167,6 +183,20 @@ class Harness:
         """
         if result is None or not result.ok or result.path is None:
             return None
+
+        # The executor verifies that the path is inside the granted subtree, and
+        # a granted subtree is a directory, so "notes" is a legal write target.
+        # It is not a useful note: Qwen proposed exactly that and the product
+        # reported "committed notes" while producing no file. Reading the grant
+        # to mean a directory to write *into* is the only sensible
+        # interpretation, and it is refused here, in one place, rather than
+        # silently landing a note where nothing will look.
+        if self._names_a_granted_directory(result.path):
+            return (
+                f"{result.path!r} is a granted directory, not a file. A note needs a "
+                f"filename, for example {result.path.rstrip('/')}/findings.md"
+            )
+
         try:
             commit_note(self.data_root, result.path, proposal.value, expected_prior=prior_text)
         except NotesError as exc:
@@ -174,6 +204,18 @@ class Harness:
         except OSError as exc:
             return f"{type(exc).__name__}: {exc}"
         return None
+
+    def _names_a_granted_directory(self, path: str) -> bool:
+        """True when a committed path is exactly one of the policy's directories."""
+        normalized = path.strip("/")
+        # Any policy's grant, not just the one used: the executor already
+        # confirmed this path is inside THIS task's grant, so the only question
+        # left is whether it is a file.
+        return any(
+            normalized == grant.strip("/")
+            for policy in self.policies.values()
+            for grant in policy.paths
+        )
 
     def _select_policy(self, intent: str, tool_id: str | None) -> ToolPolicy | None:
         if tool_id is not None:
@@ -215,6 +257,19 @@ class Harness:
         return changes
 
 
+def _planner_for(backend) -> Planner:
+    """A Planner that asks the backend only what it can reliably answer.
+
+    A real language model gets the two-field contract (path, value); the
+    harness binds the capability ids itself. A replay or test backend, which is
+    deterministic, keeps the full-Proposal contract so tests and docs keep
+    describing exactly the thing they always described.
+    """
+    planner = Planner(backend)
+    planner.uses_small_contract = getattr(backend, "name", "") in ("llamacpp", "nvidia")
+    return planner
+
+
 def build_harness(
     *,
     memory_path: str | Path = ":memory:",
@@ -242,7 +297,7 @@ def build_harness(
         authority=authority,
         policies=policies,
         reader=Reader(reader_backend),
-        planner=Planner(planner_backend),
+        planner=_planner_for(planner_backend),
         executor=executor,
         memory=memory,
         watcher=watcher,

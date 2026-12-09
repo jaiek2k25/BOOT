@@ -163,3 +163,89 @@ def test_extract_json_rejects_prose_without_json():
 
 def test_extract_json_takes_the_object_out_of_prose():
     assert extract_json('Sure! {"a": 1} hope that helps') == {"a": 1}
+
+
+# -- the small contract --------------------------------------------------
+
+
+def test_plan_file_binds_the_ids_from_the_capability(monkeypatch):
+    """The model chooses path and value; the harness supplies the ids.
+
+    Qwen3-0.6B, asked for all seven Proposal fields, emitted a valid object
+    with "path": "notes" (a directory). Asked for two fields it produced a real
+    filename every time. The ids are things the harness already knows and the
+    executor checks against the MAC regardless, so the model only ever had room
+    to get them wrong.
+    """
+    from core.authority import CapabilityAuthority, ToolPolicy
+    from core.planner import Planner
+
+    class SmallBackend:
+        name = "fake-llm"
+
+        def complete(self, system, user, *, max_tokens=1024):
+            return '{"path": "notes/findings.md", "value": "- a claim"}'
+
+    auth = CapabilityAuthority(key=b"k" * 32, key_id="k1", clock=lambda: 1_700_000_000)
+    cap = auth.mint(
+        instruction="write the findings",
+        policy=ToolPolicy(tool_id="notes", actions=frozenset({"write"}),
+                          paths=("notes",), max_value=4096),
+    )
+    proposal = Planner(SmallBackend()).plan_file("write the findings", [], cap)
+    assert proposal is not None
+    assert proposal.path == "notes/findings.md"
+    assert proposal.value == "- a claim"
+    assert (proposal.task_id, proposal.cap_id, proposal.nonce) == (cap.task_id, cap.cap_id, cap.nonce)
+    assert proposal.action == "write"
+
+
+def test_plan_file_rejects_a_directory_non_md_and_missing_value():
+    from core.authority import CapabilityAuthority, ToolPolicy
+    from core.planner import Planner
+
+    auth = CapabilityAuthority(key=b"k" * 32, key_id="k1", clock=lambda: 1_700_000_000)
+    cap = auth.mint(
+        instruction="write",
+        policy=ToolPolicy(tool_id="notes", actions=frozenset({"write"}),
+                          paths=("notes",), max_value=4096),
+    )
+
+    def planner_returning(text):
+        class B:
+            name = "fake-llm"
+
+            def complete(self, system, user, *, max_tokens=1024):
+                return text
+
+        return Planner(B())
+
+    # A directory, exactly what the real model produced.
+    assert planner_returning('{"path": "notes", "value": "x"}').plan_file("i", [], cap) is None
+    # Not markdown.
+    assert planner_returning('{"path": "notes/x.txt", "value": "x"}').plan_file("i", [], cap) is None
+    # An empty note is not a note.
+    assert planner_returning('{"path": "notes/x.md", "value": "  "}').plan_file("i", [], cap) is None
+    # No JSON at all.
+    assert planner_returning("I cannot help with that.").plan_file("i", [], cap) is None
+    # A list instead of an object.
+    assert planner_returning('[{"path": "notes/x.md", "value": "x"}]').plan_file("i", [], cap) is None
+
+
+def test_a_real_model_is_wired_to_the_small_contract_and_a_replay_is_not():
+    """The default must stay the full contract.
+
+    Opting out instead of opting in silently moved four tests onto a code path
+    they were not written for, which is how this was caught.
+    """
+    from core.backends import ScriptedBackend
+    from core.harness import _planner_for
+
+    class FakeLLM:
+        name = "llamacpp"
+
+        def complete(self, system, user, *, max_tokens=1024):
+            return "{}"
+
+    assert _planner_for(FakeLLM()).uses_small_contract is True
+    assert _planner_for(ScriptedBackend({})).uses_small_contract is False
