@@ -226,3 +226,52 @@ def test_ingesting_without_an_allowlist_fails_loudly_not_silently(harness):
 
     with pytest.raises(FetchError, match="no egress allowlist"):
         harness.ingest("fixture://lfp-fast-charge")
+
+
+def test_the_promote_button_exists_and_actually_promotes(tmp_path):
+    """The /review endpoint existed with no control in the page pointing at it.
+
+    An endpoint nothing can reach is not a feature; it is a claim that a feature
+    exists. This drives it the way a browser would.
+    """
+    from fastapi.testclient import TestClient
+
+    from core.harness import build_harness
+    from core.replay import replay_pair
+    from core.runtime import default_allowlist
+
+    reader, planner = replay_pair()
+    harness = build_harness(
+        memory_path=":memory:",
+        reader_backend=reader,
+        planner_backend=planner,
+        allowlist=default_allowlist(),
+        data_root=str(tmp_path),
+        key=b"k" * 32,
+        clock=lambda: 1_700_000_000,
+    )
+    harness.ingest("fixture://lfp-fast-charge")
+    c = TestClient(create_app(token="t", state_provider=lambda: harness), base_url="http://127.0.0.1")
+
+    page = c.get("/?token=t").text
+    assert "promote-all" in page, "no control posts to /review"
+    assert "nothing has enough independent corroborators" in page
+
+    # Nothing is ready yet, so the endpoint promotes nothing and says so.
+    assert c.post("/review?token=t&action=promote-all").json() == {"promoted": []}
+
+    harness.ingest("fixture://independent-reproduction")
+    harness.ingest("fixture://multilab-round-robin")
+    page = c.get("/?token=t").text
+    assert "ready" in page
+
+    promoted = c.post("/review?token=t&action=promote-all").json()["promoted"]
+    assert promoted and promoted[0]["tier"] == "B"
+    assert "PROMOTE" in [r["status"] for r in harness.memory.audit_rows(limit=10)]
+
+
+def test_review_endpoint_requires_the_token(harness):
+    from fastapi.testclient import TestClient
+
+    c = TestClient(create_app(token="t", state_provider=lambda: harness), base_url="http://127.0.0.1")
+    assert c.post("/review?action=promote-all").status_code == 403

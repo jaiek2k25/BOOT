@@ -60,14 +60,8 @@ def check_attestation(payload_root: Path, public_key_path: Path) -> tuple[bool, 
     return result.ok, result.reason
 
 
-def select_backends(models_dir: Path | None = None):
-    """Pick the model backend honestly and say which one on the way out.
-
-    Delegates to core.runtime so the daemon and the CLI cannot disagree about
-    which brain is running. There is no silent fallback: a broken weight or a
-    key that is set but unusable is an error the operator sees, not something
-    to route around.
-    """
+def select_selection(models_dir: Path | None = None):
+    """The full Selection, so callers keep the label as well as the backends."""
     from core.runtime import select_backends as resolve
 
     selection = resolve(models_dir or Path("models"), mode="auto")
@@ -75,6 +69,18 @@ def select_backends(models_dir: Path | None = None):
         log.warning("serving with the scripted backend: %s", selection.note)
     else:
         log.info("model backend: %s", selection.note)
+    return selection
+
+
+def select_backends(models_dir: Path | None = None):
+    """Pick the model backend honestly and say which one on the way out.
+
+    Thin tuple-returning view for callers that only want the backends. Delegates
+    to core.runtime so the daemon, the CLI and the UI cannot disagree about
+    which brain is running. There is no silent fallback: a broken weight or a
+    key that is set but unusable is an error the operator sees.
+    """
+    selection = select_selection(models_dir)
     return selection.reader, selection.planner, selection.kind
 
 
@@ -102,15 +108,22 @@ def build_state(
     else:
         allow = None
 
-    reader_backend, planner_backend, kind = select_backends(models_dir)
-    log.info("reader/planner backend: %s", kind)
+    selection = select_selection(models_dir)
+    log.info("reader/planner backend: %s (%s)", selection.kind, selection.note)
     try:
-        return build_harness(
+        harness = build_harness(
             memory_path=memory_path,
-            reader_backend=reader_backend,
-            planner_backend=planner_backend,
+            reader_backend=selection.reader,
+            planner_backend=selection.planner,
             allowlist=allow,
         )
+        # The UI banner reads these. Without them the appliance would tell an
+        # operator "scripted" while a real model answered, or worse, hide that
+        # documents were leaving the machine.
+        harness.model_note = selection.note
+        harness.model_kind = selection.kind
+        harness.online = selection.is_online
+        return harness
     except ModelError as exc:  # pragma: no cover - build_harness does not raise this today
         log.error("could not build harness: %s", exc)
         raise

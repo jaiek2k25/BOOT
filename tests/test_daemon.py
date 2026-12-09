@@ -187,3 +187,23 @@ def test_s00verify_warns_when_falling_back_to_the_payload_verifier(attested_payl
     assert "WARNING: initramfs verifier missing" in result.stderr
     assert "self-referential" in result.stderr
 
+
+
+def test_the_daemon_labels_the_harness_it_serves(tmp_path):
+    """The appliance's UI must state which brain answered, and whether online.
+
+    build_state returned a bare harness, so the page fell back to "scripted"
+    even when a real model loaded - and would have hidden an online backend.
+    """
+    from core.daemon import build_state
+
+    models = tmp_path / "models"
+    models.mkdir()
+    harness = build_state(
+        memory_path=str(tmp_path / "mem.db"),
+        models_dir=models,
+    )
+    assert hasattr(harness, "model_note"), "the UI banner has nothing to read"
+    assert harness.model_kind == "scripted"
+    assert harness.online is False
+    assert "replay" in harness.model_note

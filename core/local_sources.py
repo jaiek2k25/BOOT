@@ -45,6 +45,11 @@ _BUNDLED: dict[str, Path] = {
     "lfp-fast-charge": ROOT / "tests" / "fixtures" / "papers" / "lfp_fast_charge.txt",
     "sei-growth": ROOT / "tests" / "fixtures" / "papers" / "sei_growth.txt",
     "thermal-management": ROOT / "tests" / "fixtures" / "papers" / "thermal_management.txt",
+    # A deliberate duplicate finding: it corroborates the 91.2% retention claim
+    # from lfp-fast-charge, which is the only way the C->B promotion ladder can
+    # be exercised with real text instead of a hand-built claim.
+    "independent-reproduction": ROOT / "tests" / "fixtures" / "papers" / "independent_reproduction.txt",
+    "multilab-round-robin": ROOT / "tests" / "fixtures" / "papers" / "multilab_round_robin.txt",
 }
 
 #: A fixture citation is a stable, honest pseudo-URL, not a claim of retrieval.

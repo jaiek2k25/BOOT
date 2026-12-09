@@ -183,6 +183,10 @@ PAGE = """<!DOCTYPE html>
     independent source corroborates it &mdash; {corroboration} corroborators required.
     The model never promotes anything; it cannot reach this table.
   </p>
+  <form method="post" action="/review?token={token}&amp;action=promote-all" style="margin:.6rem 0">
+    <button type="submit"{promote_disabled}>Promote every corroborated claim</button>
+    <span class="muted">{promote_hint}</span>
+  </form>
   {claims}
 </fieldset>
 
@@ -336,6 +340,12 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
             token=html.escape(token),
             corroboration=CORROBORATION_REQUIRED,
             fixture_options=fixture_options,
+            promote_disabled="" if any(c["ready"] for c in queue) else " disabled",
+            promote_hint=(
+                f"{sum(1 for c in queue if c['ready'])} ready"
+                if any(c["ready"] for c in queue)
+                else "nothing has enough independent corroborators yet"
+            ),
             claim_count=len(queue),
             claims=_rows(claim_rows, ["id", "tier", "confidence", "claim", "source", "corroborators", "status"]),
             proposals=_rows(proposals_rows, ["status", "path", "reason"], cls=verdict_class),

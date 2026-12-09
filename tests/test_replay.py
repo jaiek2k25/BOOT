@@ -219,3 +219,70 @@ def test_document_furniture_is_not_a_claim():
             for junk in ("=" * 3, "-" * 3, "|_|", "Abstract ", "Conclusion "):
                 assert junk not in claim.text, f"{name}: {claim.text!r}"
             assert not claim.text.startswith("Implications "), claim.text
+
+
+def test_the_corroboration_ladder_actually_runs_on_bundled_papers():
+    """C -> B promotion must be reachable from real text, not just fixtures.
+
+    It was not: the three original papers were about different things, no pair
+    exceeded the 0.5 overlap threshold, and every claim sat at 0 corroborators
+    forever. The review queue was furniture. Two replication papers were added
+    that independently report the 91.2% retention result, so the ladder has
+    something real to climb.
+    """
+    from core.memory import CORROBORATION_REQUIRED
+    from core.harness import build_harness
+    from core.replay import replay_pair
+    from core.runtime import default_allowlist
+
+    reader, planner = replay_pair()
+    harness = build_harness(
+        memory_path=":memory:",
+        reader_backend=reader,
+        planner_backend=planner,
+        allowlist=default_allowlist(),
+        key=b"k" * 32,
+        clock=lambda: 1_700_000_000,
+    )
+    for name in ("lfp-fast-charge", "independent-reproduction", "multilab-round-robin"):
+        harness.ingest(f"fixture://{name}")
+
+    queue = {row["id"]: row for row in harness.memory.review_queue()}
+    ready = [row for row in queue.values() if row["ready"]]
+    assert ready, "no claim reached the corroboration threshold; the ladder is dead"
+    assert len(ready[0]["corroborators"]) >= CORROBORATION_REQUIRED
+
+    target = ready[0]
+    assert target["tier"] == "C"
+    changes = harness.review_and_promote()
+    assert any(c.get("tier") == "B" for c in changes), changes
+
+    promoted = harness.memory._conn.execute(
+        "SELECT tier FROM claims WHERE id=?", (target["id"],)
+    ).fetchone()
+    assert promoted["tier"] == "B"
+
+    # And the promotion is in the hash-chained audit log, with a reason.
+    statuses = [r["status"] for r in harness.memory.audit_rows(limit=10)]
+    assert "PROMOTE" in statuses
+    assert harness.memory.audit_chain_ok()
+
+
+def test_a_single_source_cannot_promote_itself():
+    """Two papers on one question are not corroboration; three sources are."""
+    from core.harness import build_harness
+    from core.replay import replay_pair
+    from core.runtime import default_allowlist
+
+    reader, planner = replay_pair()
+    harness = build_harness(
+        memory_path=":memory:",
+        reader_backend=reader,
+        planner_backend=planner,
+        allowlist=default_allowlist(),
+        key=b"k" * 32,
+        clock=lambda: 1_700_000_000,
+    )
+    harness.ingest("fixture://lfp-fast-charge")
+    assert all(not row["ready"] for row in harness.memory.review_queue())
+    assert harness.review_and_promote() == []

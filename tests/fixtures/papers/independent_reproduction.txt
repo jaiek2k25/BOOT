@@ -1,0 +1,31 @@
+Independent Reproduction of LFP Cycle-Life Under Fast Charge
+===========================================================
+
+Abstract
+--------
+We reproduced the cycle-life results reported for 18650-format lithium iron
+phosphate cells charged at 2C at 25 degrees Celsius. Our cells retained 91.2%
+of their initial capacity after 1200 cycles, matching the published figure.
+
+Experimental
+------------
+Cells of the same format were cycled between 0% and 100% state of charge at 2C.
+Cell temperature was held at 25 degrees Celsius. Capacity was measured every 50
+cycles with a 0.5C reference discharge.
+
+Results
+-------
+The 91.2% capacity retention at 1200 cycles agrees with prior work to within the
+0.4 percentage point measurement uncertainty. Capacity fade was dominated by
+solid electrolyte interphase growth below the plating threshold. Above roughly
+1.5C we observed plating onset within the first 200 cycles, again consistent
+with published thresholds.
+
+We note one discrepancy: our slow-charged control cells retained 97.1% rather
+than the 96.8% reported elsewhere, which we attribute to cell-to-cell variation
+in the electrode coating mass.
+
+Conclusion
+----------
+The cycle-life penalty of 2C charging in LFP cells at 25 degrees Celsius
+reproduces independently. Thermal management remains the recommended mitigation.

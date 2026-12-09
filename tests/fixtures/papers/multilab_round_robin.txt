@@ -1,0 +1,31 @@
+Multilaboratory Round Robin on LFP Fast-Charge Cycle Life
+=========================================================
+
+Abstract
+--------
+Four laboratories cycled nominally identical 18650 lithium iron phosphate cells
+under a common 2C protocol at 25 degrees Celsius. The pooled result was 91.2%
+capacity retention after 1200 cycles, with an interlaboratory standard deviation
+of 0.6 percentage points.
+
+Protocol
+--------
+Charge at 2C to 100% state of charge, discharge at 1C, cell temperature held at
+25 degrees Celsius. Capacity check every 50 cycles.
+
+Results
+-------
+All four laboratories agreed closely. Cells retained 91.2% of initial capacity
+after 1200 cycles in the pooled dataset, and no laboratory reported a value
+outside 90.1% to 92.4%.
+
+Plating onset occurred within the first 200 cycles in every laboratory that
+exceeded a 1.5C charge rate at 25 degrees Celsius, corroborating the threshold
+reported in the single-laboratory literature.
+
+Discussion
+----------
+The consistency across laboratories suggests the fast-charge cycle-life penalty
+is a property of the cell chemistry and protocol rather than of any one test
+bench. We recommend reporting capacity retention to one decimal place so that
+replications remain comparable.
