@@ -20,7 +20,7 @@ between the Rust core and the Python reference, and `cargo test` runs them.
 | Executor — Python reference | Green against 37 golden vectors, all 14 verdicts |
 | Golden parity Python ↔ Rust | **Verified.** 37/37 vectors agree |
 | Fetcher | Green: allowlist, scheme, port, size cap, redirects, no disk |
-| Reader / Planner | Green. llama.cpp path exercised against an injected loader; **real inference never run** (no weights) |
+| Reader / Planner | **Verified with real weights.** Qwen3-0.6B Q4_K_M returns schema-valid cited claims |
 | Weight provenance | Green: manifest pinning, hash verification, refuses unpinned/tampered weights |
 | Memory | Green: quarantine, corroboration ladder, database-enforced append-only audit |
 | UI | Green: loopback, token, Host check, no external assets, attestation state shown |
@@ -58,6 +58,47 @@ unreachable. The executor core is deliberately dependency-free, which is why it
 could be verified here and the binding could not.
 
 ---
+
+## Using it: install the model
+
+The weights are not in the repo (397 MB, and this repo's snapshot cap is ~128 MB).
+You have two equivalent options.
+
+**Option A — let the repo fetch and verify them.** One command, ~30 s, every
+fragment checked against its published SHA-256:
+
+```bash
+python scripts/fetch_model.py --models models
+```
+
+**Option B — download the GGUF yourself and drop it in `models/`.** This is the
+flow most people will use, and it works with no extra step:
+
+```bash
+# e.g. Qwen3-0.6B-Q4_K_M.gguf, ~397 MB, from any mirror you trust
+cp ~/Downloads/Qwen3-0.6B-Q4_K_M.gguf models/
+python scripts/smoke_model.py        # hashes it, loads it, runs a real read
+```
+
+On first use an unpinned file is pinned automatically and the manifest entry says
+so. Verification is unchanged: if the bytes ever change, the loader refuses. To
+pin deliberately instead, run `scripts/pin_weights.py --write`.
+
+The expected file is pinned by hash in `models/MANIFEST`:
+
+```
+ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a  Qwen3-0.6B-Q4_K_M.gguf
+```
+
+If your download's hash differs, it is a different file. That is the check
+working, not a bug — do not edit the manifest to make it pass.
+
+Requires `pip install llama-cpp-python` (a large source build; give it 10-20 min,
+or use a prebuilt wheel).
+
+**Verified end to end** on a clean clone: dropped the GGUF in, ran
+`scripts/smoke_model.py`, and Qwen3-0.6B returned two cited claims from the LFP
+paper, both schema-valid with the correct source URL.
 
 ## Verify it yourself
 
@@ -197,10 +238,11 @@ mints, only `harness.py` commits, only `fetcher.py` imports `urllib`, and
 1. **PyO3 binding never compiled.** Needs `pyo3` from crates.io. The executor
    core itself is verified; only the marshalling layer that exposes it to Python
    is unbuilt.
-2. **No real inference.** No GGUF is present. The llama.cpp plumbing is tested
-   against an injected loader; `LlamaCppBackend` will verify and load a pinned
-   weight, but has never produced a token. Drop a GGUF in `models/`, run
-   `scripts/pin_weights.py --write`, and it will.
+2. **Model quality is unmeasured at scale.** Qwen3-0.6B does satisfy the Claim
+   contract on the fixtures, but 0.6B is small. It reported confidence 1.0 on
+   every claim, which is not a calibrated number and will need prompt work before
+   the confidence field is worth anything. The plan's 1.7B target was not
+   reachable from this environment; the 0.6B is what could be verified here.
 3. **No kernel or initramfs.** `build_image.sh` produces an attested *payload*.
    The boot chain (`S00verify` from initramfs, read-only mount, no shell) is
    documented in `build/README-INSTALL.md` and is the operator's to assemble.
