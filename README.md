@@ -197,6 +197,24 @@ ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a  Qwen3-0.6B-Q4_
 If your download's hash differs, it is a different file. That is the check
 working, not a bug — do not edit the manifest to make it pass.
 
+**Reading a PDF you already have.** Most papers arrive as PDF. The network
+fetcher refuses `application/pdf` on purpose — decoding arbitrary bytes from a
+host as text is how a parser bug becomes a crash — but a file on your own disk is
+a different question.
+
+```bash
+pip install pypdf                # or: pip install -e '.[pdf]'
+cp ~/Downloads/paper.pdf papers/lfp-v2.pdf
+python agent_core.py --ui        # "A PDF in papers/" box, or:
+#   paper://lfp-v2  is the URL form
+```
+
+The name resolves to a single file inside `papers/`; `paper://../etc/passwd` is
+rejected. Text is extracted in memory and the PDF is not copied. A scan with no
+text layer is refused with "no extractable text ... would need OCR first" rather
+than returned as an empty paper, because "no claims found" and "this tool cannot
+read this file" must not look the same.
+
 **Option C — a larger model: Qwen3-1.7B.** The bundled 0.6B is what fits in a
 clone. A 1.7B is noticeably better at following instructions, and needs about
 1.1 GB (Q4_K_M) or 1.8 GB (Q8_0) of disk and roughly 2-3 GB of RAM.

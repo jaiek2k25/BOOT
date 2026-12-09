@@ -165,6 +165,17 @@ PAGE = """<!DOCTYPE html>
       </form>
       <hr style="border:none;border-top:1px solid #8884;margin:1rem 0">
       <form method="post" action="/ingest?token={token}">
+        <label class="muted" for="paper">A PDF in papers/ on this machine</label>
+        <input id="paper" type="text" name="paper" placeholder="lfp-fast-charge"
+               style="width:100%;font-family:inherit;box-sizing:border-box">
+        <div class="muted" style="margin:.4rem 0">
+          Looks in <code>papers/</code> for that name. Text is extracted in memory;
+          the file is not copied, and nothing is sent anywhere.
+        </div>
+        <button type="submit">Read local PDF &rarr; extract claims</button>
+      </form>
+      <hr style="border:none;border-top:1px solid #8884;margin:1rem 0">
+      <form method="post" action="/ingest?token={token}">
         <label class="muted" for="url">Fetch from the open web (needs network + allowlisted host)</label>
         <input id="url" type="url" name="url" placeholder="paste a source URL from the pack allowlist">
         <div class="muted" style="margin:.4rem 0">
@@ -441,11 +452,17 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
         form = await request.form()
         url = str(form.get("url", "")).strip()
         fixture = str(form.get("fixture", "")).strip()
+        paper = str(form.get("paper", "")).strip()
         if fixture:
             # A name, not a URL: core.local_sources maps it to a bundled file.
             from core.local_sources import SCHEME
 
             url = f"{SCHEME}{fixture}"
+        elif paper:
+            # A PDF already in papers/. Same containment rules as a fixture.
+            from core.local_sources import PAPER_SCHEME
+
+            url = f"{PAPER_SCHEME}{paper}"
         if not url:
             return PlainTextResponse("url or fixture required", status_code=400)
         harness = state_provider()

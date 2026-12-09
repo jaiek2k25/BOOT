@@ -81,7 +81,11 @@ the online path is confined to one file so you can see exactly what it sends.
 
 - It does not know chemistry. It matches numbers and words; it cannot tell you
   whether a paper's method was sound.
-- It reads PDFs only after you turn them into text.
+- **Web PDFs are still refused** — the fetcher only accepts `text/*`, because
+  decoding arbitrary bytes from the network as text is how a parser bug becomes
+  a crash. A PDF **you already have** works: put it in `papers/` and read it as
+  `paper://name` (`pip install pypdf`). A scanned PDF with no text layer is
+  refused by name rather than read as an empty paper.
 - A 1.7B model is one download away, but this checkout bundles the 0.6B, and no
   one has yet measured whether the 1.7B actually promotes more claims. Bigger is
   probably better here; that is a guess, not a result.

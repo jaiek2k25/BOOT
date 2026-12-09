@@ -373,3 +373,60 @@ def test_a_varying_confidence_column_is_shown_as_numbers(client, harness):
     )
     html = http.get(f"/?token={token}").text
     assert "0.90" in html and "0.40" in html
+
+
+def test_the_ui_offers_a_local_pdf_and_ingests_it(monkeypatch, tmp_path):
+    """The PDF path has to be reachable from the page, not only from code.
+
+    A feature that exists but cannot be clicked is a feature a lab will not use,
+    and this project has already shipped one of those.
+    """
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    from core import local_sources
+    from core.harness import build_harness
+    from core.backends import ScriptedBackend
+    from core.runtime import default_allowlist
+
+    monkeypatch.setattr(local_sources, "PAPERS_DIR", tmp_path)
+
+    # The shared `harness` fixture deliberately has no allowlist; ingestion
+    # needs one, so build a real one here rather than weakening that fixture.
+    own = build_harness(
+        memory_path=":memory:",
+        reader_backend=ScriptedBackend({}),
+        planner_backend=ScriptedBackend({}),
+        allowlist=default_allowlist(),
+        key=b"k" * 32,
+        clock=lambda: 1_700_000_000,
+    )
+    http = TestClient(create_app(token="t", state_provider=lambda: own), base_url="http://127.0.0.1")
+    token = "t"
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})}
+    )
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 12 Tf 72 720 Td (Cells retained 91.2% after 1200 cycles.) Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    with (tmp_path / "local-paper.pdf").open("wb") as fh:
+        writer.write(fh)
+
+    html = http.get(f"/?token={token}").text
+    assert 'name="paper"' in html
+    assert "Read local PDF" in html
+
+    # The form posts to /ingest; the fixture backend answers deterministically.
+    response = http.post(f"/ingest?token={token}", data={"paper": "local-paper"})
+    assert response.status_code == 200, response.text
+    assert response.json()["url"] == "paper://local-paper"
