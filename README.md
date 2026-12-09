@@ -6,6 +6,8 @@ instruction. Models propose. The executor commits.
 
 ---
 
+**New here? Read [PLAIN.md](PLAIN.md) first** — what it does, what it costs, and what it does not do, without jargon.
+
 ## Try it in one command
 
 ```bash
