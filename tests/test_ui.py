@@ -338,3 +338,38 @@ def test_the_page_scripts_survive_template_formatting(client):
     for action in ("/ingest", "/task", "/review"):
         assert f'action="{action}' in html
     json.dumps(html)  # the page is encodable; no lone surrogate crept in
+
+
+def test_a_constant_confidence_column_is_shown_as_na(client, harness):
+    """The 0.6B model answers 1.0 for every claim.
+
+    A column of 1.00s reads as "the model is certain". It means "the model is
+    not estimating". The page must not present that as a measurement.
+    """
+    http, token = client
+    from schemas import Claim
+
+    harness.memory.add_claim(
+        Claim(text="Cells retained 91.2% after 1200 cycles.", citation="fixture://a", confidence=1.0)
+    )
+    harness.memory.add_claim(
+        Claim(text="Thermal management matters at 40 degrees Celsius.", citation="fixture://b", confidence=1.0)
+    )
+    html = http.get(f"/?token={token}").text
+    assert "n/a" in html
+    assert ">1.00<" not in html
+
+
+def test_a_varying_confidence_column_is_shown_as_numbers(client, harness):
+    """The other half: do not hide a number that does carry information."""
+    http, token = client
+    from schemas import Claim
+
+    harness.memory.add_claim(
+        Claim(text="Cells retained 91.2% after 1200 cycles.", citation="fixture://a", confidence=0.9)
+    )
+    harness.memory.add_claim(
+        Claim(text="Thermal management matters at 40 degrees Celsius.", citation="fixture://b", confidence=0.4)
+    )
+    html = http.get(f"/?token={token}").text
+    assert "0.90" in html and "0.40" in html

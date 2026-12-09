@@ -27,6 +27,11 @@ dev = [
   "maturin>=1.5",
 ]
 
+# Reading a local PDF (paper://name). Optional on purpose: the appliance reads
+# text and HTML without it, and a lab that pastes a PDF can install one small
+# package rather than making every install carry a PDF parser.
+pdf = ["pypdf>=5.0"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "packs/battery-materials/evals"]
 addopts = "-q --strict-markers"

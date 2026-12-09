@@ -110,6 +110,15 @@ def fetch(url: str, allowlist: Allowlist, *, timeout: float = TIMEOUT_SECONDS, m
     """Return page text in memory. Raises FetchError/NotAllowed on any problem."""
     from core import local_sources
 
+    if local_sources.is_local_pdf(url):
+        # A PDF you already have. No network, no allowlist question - but it
+        # goes through this same function so callers have one entry point and
+        # one exception type, exactly like a fixture.
+        try:
+            return local_sources.read_pdf(url)
+        except local_sources.LocalSourceError as exc:
+            raise FetchError(str(exc)) from exc
+
     if local_sources.is_fixture(url):
         # Not a network fetch: a named, bundled document. Handled here so
         # callers have one entry point and one exception type, and so the

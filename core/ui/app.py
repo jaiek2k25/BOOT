@@ -336,11 +336,16 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
         # row simply vanished when an operator pressed Promote - which reads as
         # data loss rather than progress. Show the whole ladder so a promotion is
         # visibly a move, not a disappearance.
+        # A model that answers 1.0 for every claim is not estimating anything.
+        # Showing "1.00" in a column reads as certainty; "n/a" is the truth.
+        confidences = {round(float(c["confidence"]), 3) for c in queue}
+        flat_confidence = len(queue) > 1 and len(confidences) == 1
+
         claim_rows = [
             {
                 "id": c["id"],
                 "tier": c["tier"],
-                "confidence": f"{c['confidence']:.2f}",
+                "confidence": "n/a" if flat_confidence else f"{c['confidence']:.2f}",
                 "claim": c["text"],
                 "source": c["citation"],
                 "corroborators": len(c["corroborators"]),

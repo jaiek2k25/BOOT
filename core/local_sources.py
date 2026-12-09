@@ -92,4 +92,118 @@ def read(url: str, *, max_bytes: int = 2_000_000) -> str:
     return path.read_text(encoding="utf-8")
 
 
-__all__ = ["LocalSourceError", "SCHEME", "is_fixture", "names", "read", "resolve"]
+# -- local PDFs -------------------------------------------------------------
+#
+# Most real papers arrive as PDF, and the fetcher refuses them: it accepts only
+# text/html, because decoding arbitrary bytes as text is how a parser bug
+# becomes a crash or worse. That refusal is right and stays.
+#
+# A *local* PDF is a different problem. You already have the file, there is no
+# network, and refusing it just means the appliance cannot read the thing it
+# exists to read. So `paper://<name>` reads a PDF from PAPERS_DIR: one fixed
+# directory, no path components in the name, and text extracted in memory.
+#
+# Requires pypdf. It is an optional dependency: absent, the error says so
+# plainly rather than pretending the file is unreadable.
+
+PAPER_SCHEME = "paper://"
+PAPERS_DIR = ROOT / "papers"
+
+
+def is_local_pdf(url: str) -> bool:
+    return isinstance(url, str) and url.startswith(PAPER_SCHEME)
+
+
+def resolve_pdf(url: str) -> Path:
+    """Map `paper://name` (or `paper://name.pdf`) to a file in PAPERS_DIR.
+
+    Same containment rule as fixtures: the name is a single path component
+    checked against a pattern, so no `..`, no absolute path, no subdirectory.
+    The directory is fixed, so nothing outside it is reachable however the name
+    is spelled.
+    """
+    name = url[len(PAPER_SCHEME):] if is_local_pdf(url) else ""
+    if not _NAME_OK.match(name) and not (
+        name.endswith(".pdf") and _NAME_OK.match(name[:-4])
+    ):
+        raise LocalSourceError(
+            f"{url!r}: paper names look like {PAPER_SCHEME}lfp-fast-charge, "
+            "a single name with no directories"
+        )
+    filename = name if name.endswith(".pdf") else f"{name}.pdf"
+    path = PAPERS_DIR / filename
+    # Belt and braces: the pattern already forbids separators, but resolve and
+    # compare so a future loosening of the pattern cannot escape the directory.
+    try:
+        path.resolve().relative_to(PAPERS_DIR.resolve())
+    except ValueError as exc:
+        raise LocalSourceError(f"{url!r}: resolves outside {PAPERS_DIR}") from exc
+    if not path.is_file():
+        raise LocalSourceError(
+            f"no paper named {filename!r} in {PAPERS_DIR}. Put a PDF there, "
+            "or use a bundled fixture:// document."
+        )
+    return path
+
+
+def read_pdf(url: str, *, max_pages: int = 40) -> str:
+    """Extract text from a local PDF. In memory; nothing is written to disk.
+
+    Raises LocalSourceError with an actionable message on every failure path,
+    including "pypdf is not installed". A silent empty string would reach the
+    Reader as an empty document and be reported as "no claims found", which
+    would look like the paper said nothing rather than the tool failing.
+    """
+    path = resolve_pdf(url)
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise LocalSourceError(
+            "reading a local PDF needs pypdf: pip install pypdf. "
+            "Nothing was read."
+        ) from exc
+
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted:
+            raise LocalSourceError(f"{path.name} is encrypted; cannot extract text")
+        pages = reader.pages[:max_pages]
+        chunks: list[str] = []
+        for page in pages:
+            try:
+                chunks.append(page.extract_text() or "")
+            except Exception as exc:  # noqa: BLE001 - one bad page must not lose the rest
+                raise LocalSourceError(
+                    f"{path.name}: a page could not be read ({type(exc).__name__}: {exc})"
+                ) from exc
+    except LocalSourceError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - malformed PDFs raise many types
+        raise LocalSourceError(
+            f"{path.name}: not a readable PDF ({type(exc).__name__}: {exc})"
+        ) from exc
+
+    text = "\n".join(chunks).strip()
+    if not text:
+        # A PDF of scans has no text layer. That is not "no claims"; it is
+        # "this file needs OCR", and saying so saves an hour of confusion.
+        raise LocalSourceError(
+            f"{path.name}: no extractable text. A scanned PDF has no text layer; "
+            "it would need OCR first."
+        )
+    return text
+
+
+__all__ = [
+    "LocalSourceError",
+    "PAPER_SCHEME",
+    "PAPERS_DIR",
+    "SCHEME",
+    "is_fixture",
+    "is_local_pdf",
+    "names",
+    "read",
+    "read_pdf",
+    "resolve",
+    "resolve_pdf",
+]
