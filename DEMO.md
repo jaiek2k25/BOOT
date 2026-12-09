@@ -96,6 +96,10 @@ That file is the point. Before this change the executor recorded a commit, the
 audit log recorded a commit, and nothing was ever written to disk. The suite was
 green. Clicking through it found the bug.
 
+With the real model the loop is the same, one step at a time: *Read* gives three
+cited claims, *Propose* writes `notes/lfp-fast-charge.md`. It takes about 20
+seconds per model call on a laptop CPU, so give it a moment.
+
 ## 4. Watch it refuse
 
 Now type this into the same box:
@@ -174,7 +178,7 @@ which one it chose before running anything.
 ## 7. Verify the whole thing yourself
 
 ```bash
-.venv/bin/python -m pytest          # 284 passed, 1 skipped
+.venv/bin/python -m pytest          # 300 passed, 1 skipped
 ./scripts/install_rust_toolchain.sh   # npm-assembled rustc/cargo, ~1 min
 export PATH=/tmp/rust/bin:$PATH
 make verify                         # cargo test + pytest + parity report
@@ -192,7 +196,8 @@ Stated here so nobody discovers it later and feels misled.
 | :--- | :--- |
 | PyO3 binding | Not compiled (crates.io unreachable here). The Python reference is verdict-identical and both are tested against 37 golden vectors |
 | Model quality | Measured only on three fixture papers. Qwen3-0.6B returns `confidence 1.0` on everything — uncalibrated |
-| Model size | 0.6B, not the 1.7B in the plan |
+| Model size | 0.6B, not the 1.7B in the plan. It cannot reliably fill a 7-field JSON object, so it is asked for 2 fields and the harness binds the rest |
+| Model latency | ~20-40 s per call on CPU. Fine for a demo, not for a lab workflow |
 | Online path | Unit-tested with an injected transport. The live NVIDIA call needs a key this environment does not have |
 | Boot | Signed payload and verified manifest, but no kernel or initramfs — that is the operator's image |
 | Lab use | Never measured. "We'd use this again" is unproven |

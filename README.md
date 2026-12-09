@@ -110,7 +110,7 @@ UI does.
 
 ## Status
 
-`284 passed, 1 skipped`
+`300 passed, 1 skipped`
 
 **Both halves of the executor are now verified.** 37 golden vectors agree
 between the Rust core and the Python reference, and `cargo test` runs them.
