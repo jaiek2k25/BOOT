@@ -155,8 +155,13 @@ export NVIDIA_API_KEY=nvapi-...
 ./scripts/demo.sh --mode online
 ```
 
-Same four scenarios, `meta/llama-3.3-70b-instruct` at the other end. The banner
-turns amber and says, on every page:
+Before running anything, `--mode online` makes one real round trip to the
+provider. If the key is wrong or the endpoint is unreachable it exits non-zero
+and says so — it never reports "4/4 green" off the back of scenarios that use
+fixed proposals and would have passed without a model at all.
+
+Then the same four scenarios run, with `meta/llama-3.3-70b-instruct` at the other
+end. The banner turns amber and says, on every page:
 
 > Source text from every document you read is sent to the model provider.
 
@@ -169,7 +174,7 @@ which one it chose before running anything.
 ## 7. Verify the whole thing yourself
 
 ```bash
-.venv/bin/python -m pytest          # 280 passed, 1 skipped
+.venv/bin/python -m pytest          # 284 passed, 1 skipped
 ./scripts/install_rust_toolchain.sh   # npm-assembled rustc/cargo, ~1 min
 export PATH=/tmp/rust/bin:$PATH
 make verify                         # cargo test + pytest + parity report

@@ -64,6 +64,11 @@ export NVIDIA_API_KEY=nvapi-...                 # online
 weights, then replay. It never silently *picks* a network path: `--mode online`
 with no key exits, and `--mode offline` with no weights exits.
 
+`--mode online` probes the provider with one real round trip before running the
+scenarios. That matters: the scenarios use fixed proposals, so they exercise the
+executor and would pass with any backend at all. Reporting 4/4 green as proof of
+a model would be the exact kind of claim this project refuses to make.
+
 ### What online mode does and does not change
 
 Online mode is the only place in this codebase, besides the fetcher, that opens
@@ -105,7 +110,7 @@ UI does.
 
 ## Status
 
-`280 passed, 1 skipped`
+`284 passed, 1 skipped`
 
 **Both halves of the executor are now verified.** 37 golden vectors agree
 between the Rust core and the Python reference, and `cargo test` runs them.

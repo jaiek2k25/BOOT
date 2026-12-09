@@ -279,3 +279,57 @@ def test_remote_module_is_the_only_place_a_model_request_is_built():
         if re.search(r"chat/completions", source) or "integrate.api.nvidia.com" in source:
             offenders.append(path.name)
     assert not offenders, offenders
+
+
+# -- the CLI must not claim "online" without a round trip ----------------
+
+
+def test_explicit_online_with_no_key_exits_before_running_scenarios(tmp_path, monkeypatch):
+    """`--backend online` with no key must not print 4/4 green.
+
+    It used to: the scenarios use fixed proposals and never call a model, so a
+    green run said nothing about the online path. That is a misleading claim
+    about which brain answered, which is the one thing this repo refuses to do.
+    """
+    import agent_core
+
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    assert agent_core.main(["--backend", "online"]) == 1
+
+
+def test_explicit_online_with_an_unreachable_provider_exits_nonzero(monkeypatch, capsys):
+    """A configured-but-broken online backend is a config error, not a pass."""
+    import agent_core
+    from core import remote
+
+    monkeypatch.setenv("NVIDIA_API_KEY", FAKE_KEY)
+
+    def refuse(url, headers, body, timeout):
+        raise ModelError("model endpoint returned HTTP 401: invalid credentials")
+
+    monkeypatch.setattr(remote, "_urlopen_transport", refuse)
+    assert agent_core.main(["--backend", "online"]) == 1
+    err = capsys.readouterr().err
+    assert "unreachable" in err
+    assert FAKE_KEY not in err
+
+
+def test_offline_with_the_real_tree_and_no_gguf_is_never_a_silent_pass(monkeypatch, capsys):
+    """`--backend offline` either uses weights or exits non-zero.
+
+    If a GGUF happens to be present this environment cannot test the exit path,
+    so the test asserts what is always true: the outcome is consistent with
+    what is on disk, and the message points at the fetch script.
+    """
+    import agent_core
+
+    weights_present = any((agent_core.ROOT / "models").glob("*.gguf"))
+    code = agent_core.main(["--backend", "offline"])
+    captured = capsys.readouterr()
+    if weights_present:
+        assert code in (0, 1)
+        assert "llama.cpp" in (captured.out + captured.err)
+    else:
+        assert code == 1
+        assert "no weights" in captured.err
+        assert "fetch_model.py" in captured.err

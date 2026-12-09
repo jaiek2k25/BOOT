@@ -79,9 +79,11 @@ class Harness:
         self.memory = memory
         self.watcher = watcher
         self.allowlist = allowlist
-        # Where committed notes land. The executor's own root, so "commit" means
-        # a file someone can open, not just a dict entry.
-        self.data_root = getattr(executor, "root", "notes")
+        # Where committed notes land. The executor root IS the repository root:
+        # a normalized path already carries its directory ("notes/findings.md"),
+        # because the policy's allowed path is that directory. Anchoring the
+        # executor at data_root="notes" produced notes/notes/findings.md.
+        self.data_root = getattr(executor, "root", ".")
 
     # -- research step ---------------------------------------------------
 
@@ -222,7 +224,7 @@ def build_harness(
     clock=time.time,
     key: bytes | None = None,
     key_id: str = "k1",
-    data_root: str = "notes",
+    data_root: str = ".",
 ) -> Harness:
     """Wire the whole stack. Keys are generated here and never leave this scope
     except into the Executor."""

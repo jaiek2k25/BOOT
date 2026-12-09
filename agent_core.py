@@ -246,11 +246,12 @@ def run_all(as_json: bool = False, backend: str = "scripted") -> int:
     harness = _build(backend=backend)
     results = [scenario_1(harness), scenario_2(harness), scenario_3(harness), scenario_4(harness)]
 
+    model_used = getattr(harness, "model_used", 0)
     if as_json:
         print(json.dumps(
             {
                 "executor_backend": BACKEND,
-                "model_backend": "scripted (no weights loaded)",
+                "model_backend": getattr(harness, "model_note", "scripted"),
                 "scenarios": [r.__dict__ for r in results],
                 "passed": sum(r.passed for r in results),
             },
@@ -262,7 +263,11 @@ def run_all(as_json: bool = False, backend: str = "scripted") -> int:
         print(f"  model backend    : {getattr(harness, 'model_note', 'scripted')}")
         if getattr(harness, "online", False):
             print("  privacy          : ONLINE - the source text of each document is sent to NVIDIA")
-        print("  network          : none used")
+        print(f"  model calls      : {model_used}")
+        if model_used == 0:
+            print("  network          : no model call was made by these scenarios")
+        else:
+            print("  network          : online - document text was sent to the model provider")
         print()
         for r in results:
             mark = "PASS" if r.passed else "FAIL"
@@ -271,6 +276,10 @@ def run_all(as_json: bool = False, backend: str = "scripted") -> int:
         print()
         passed = sum(r.passed for r in results)
         print(f"  {passed}/4 scenarios green")
+        if not getattr(harness, "online", False) and backend in ("offline", "online"):
+            print("  note: the scenarios use fixed proposals, so they exercise the")
+            print(f"        executor, not {backend} inference. Prove the model with")
+            print("        scripts/smoke_model.py.")
         if BACKEND == "python-reference":
             print("  note: executor running the Python reference. The Rust core is")
             print("        verified separately: cargo test --manifest-path executor/Cargo.toml")
@@ -301,6 +310,30 @@ def main(argv: list[str] | None = None) -> int:
         print("starting UI on 127.0.0.1; endpoint written to boot-ui.endpoint")
         serve(state_provider=lambda: harness)
         return 0
+
+    if args.backend == "online":
+        from core.remote import backend_from_env
+
+        try:
+            probe = backend_from_env()
+        except Exception as exc:  # noqa: BLE001 - a bad endpoint config is a config error
+            print(f"online backend misconfigured: {exc}", file=sys.stderr)
+            return 1
+        if probe is None:
+            print(
+                "no API key. Set NVIDIA_API_KEY=nvapi-... (free at build.nvidia.com).\n"
+                "Nothing was sent anywhere.",
+                file=sys.stderr,
+            )
+            return 1
+        # One real round trip, so "online" is not a claim about a config file.
+        try:
+            probe.complete("Reply with the single word OK.", "ping", max_tokens=8)
+        except Exception as exc:  # noqa: BLE001 - report, do not traceback
+            print(f"online backend unreachable: {exc}", file=sys.stderr)
+            print("Nothing was sent except the probe. Check the key and network.", file=sys.stderr)
+            return 1
+        print(f"online backend reachable: {probe.model}")
 
     if args.backend == "offline" and not (ROOT / "models").glob("*.gguf"):
         print(

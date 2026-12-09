@@ -100,6 +100,8 @@ case "$KIND" in
 esac
 
 say "3/4  Four scenarios"
+# For online/offline this also probes the brain for real: one round trip, so a
+# green run cannot be a statement about a config file that was never used.
 "$PY" agent_core.py --backend "$MODE"
 
 if [ "$CHECK_ONLY" -eq 1 ]; then

@@ -201,3 +201,43 @@ def test_a_failed_note_write_is_recorded_not_hidden(tmp_path, monkeypatch):
     assert outcome.committed, "the executor's verdict stands on its own"
     statuses = [row["status"] for row in h.memory.audit_rows(limit=10)]
     assert "NOTE_WRITE_FAILED" in statuses, statuses
+
+
+def test_committed_note_lands_where_the_path_says_not_doubled(tmp_path):
+    """Regression: the executor was rooted at "notes", so "notes/findings.md"
+    landed at notes/notes/findings.md. The executor root is the repo root; the
+    path already carries its directory."""
+    import json
+    import re
+
+    from core import harness as harness_mod
+    from core.backends import ScriptedBackend
+
+    class Echo:
+        name = "echo"
+
+        def complete(self, system, user, *, max_tokens=1024):
+            return json.dumps(
+                {
+                    "task_id": re.search(r"^TASK: (.+)$", user, re.M).group(1),
+                    "cap_id": re.search(r"^CAPABILITY: (.+)$", user, re.M).group(1),
+                    "action": "write",
+                    "path": "notes/findings.md",
+                    "value": "content",
+                    "reason": "test",
+                    "nonce": re.search(r"^NONCE: (.+)$", user, re.M).group(1),
+                }
+            )
+
+    h = harness_mod.build_harness(
+        memory_path=":memory:",
+        reader_backend=ScriptedBackend({}),
+        planner_backend=Echo(),
+        data_root=str(tmp_path),
+        key=b"k" * 32,
+        clock=lambda: 1_700_000_000,
+    )
+    outcome = h.run_task("write the findings into notes/")
+    assert outcome.committed, outcome.reason
+    assert (tmp_path / "notes" / "findings.md").is_file()
+    assert not (tmp_path / "notes" / "notes").exists()
