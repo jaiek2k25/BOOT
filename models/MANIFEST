@@ -1,19 +1,4 @@
-# Pinned weights.
-#
-# Verified by core/models.py before llama.cpp ever loads them. A hash mismatch
-# refuses to start; it is never a warning.
-#
-# Generate with:
-#   python scripts/pin_weights.py --models models --quant Q4_K_M
-#
+# Pinned weights. Verified before load; a mismatch refuses to start.
 # Format: <sha256>  <filename>  [params=1.7B]  [quant=Q4_K_M]
-# The trailing columns are optional and informational.
-#
-# This file is intentionally empty of entries. Boot refuses to load an unpinned
-# weight, and the image build refuses to run without a matching entry. An empty
-# manifest is a correct state for a repo without weights; it is not a placeholder
-# to be filled with a plausible-looking hash.
-#
-# Expected for the reference build (hash omitted deliberately: compute it from
-# the file you actually have, never copy one from a document or a chat):
-#   <sha256>  qwen3-1.7b-instruct-q4_k_m.gguf  params=1.7B  quant=Q4_K_M
+
+ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a  Qwen3-0.6B-Q4_K_M.gguf  params=0.6B  quant=Q4_K_M

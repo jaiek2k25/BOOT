@@ -93,7 +93,13 @@ def test_daemon_creates_the_memory_directory(tmp_path, attested_payload):
     root, pub = attested_payload
     db = tmp_path / "var" / "lib" / "boot" / "memory.db"
     assert not db.parent.exists()
-    state = daemon.build_state(allowlist_path=None, memory_path=str(db))
+    # Point at an empty models dir so the test measures directory creation, not
+    # whatever weights happen to be lying around on the developer's machine.
+    empty_models = tmp_path / "no-models"
+    empty_models.mkdir()
+    state = daemon.build_state(
+        allowlist_path=None, memory_path=str(db), models_dir=empty_models
+    )
     assert db.parent.is_dir(), "the daemon must create its state directory"
     assert db.exists(), "the database must be created"
     state.memory.close()

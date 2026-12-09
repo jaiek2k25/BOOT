@@ -377,3 +377,62 @@ def test_preflight_reports_missing_llama_without_importing_it():
     assert report["model_exists"] is False
     assert isinstance(report["llama_cpp_installed"], bool)
     assert "reason" in report
+
+
+# --- the actual user flow: download a model, drop it in, run ---
+
+
+def test_a_dropped_in_model_is_pinned_automatically(tmp_path):
+    """The flow this project actually needed: a user downloads a GGUF and puts it
+    in models/. There is no separate pinning step, and the app must start."""
+    models = tmp_path / "models"
+    digest = write_weights(models, "qwen.gguf", b"weights")
+    (models / "MANIFEST").write_text("# empty\n")  # exactly what a fresh clone has
+
+    from core.models import ManifestError, pin_single, verify_weights
+
+    with pytest.raises(ManifestError):
+        verify_weights(models)  # before pinning: refuses, correctly
+
+    recorded = pin_single(models / "qwen.gguf")
+    assert recorded == digest
+    assert [p.name for p in verify_weights(models)] == ["qwen.gguf"]
+
+
+def test_auto_pinning_does_not_weaken_verification(tmp_path):
+    """A file that changes after pinning is still refused."""
+    models = tmp_path / "models"
+    write_weights(models, "m.gguf", b"original")
+    (models / "MANIFEST").write_text("# empty\n")
+
+    from core.models import WeightIntegrityError, pin_single, verify_weights
+
+    pin_single(models / "m.gguf")
+    (models / "m.gguf").write_bytes(b"swapped")
+    with pytest.raises(WeightIntegrityError, match="sha256"):
+        verify_weights(models)
+
+
+def test_auto_pin_records_that_it_was_created_on_first_use(tmp_path):
+    models = tmp_path / "models"
+    write_weights(models, "m.gguf", b"x")
+    (models / "MANIFEST").write_text("# empty\n")
+
+    from core.models import pin_single
+
+    pin_single(models / "m.gguf")
+    text = (models / "MANIFEST").read_text()
+    assert "created on first use" in text, "an auto-created pin must say so"
+    assert "m.gguf" in text
+
+
+def test_auto_pin_preserves_other_entries(tmp_path):
+    models = tmp_path / "models"
+    a = write_weights(models, "a.gguf", b"aaa")
+    b = write_weights(models, "b.gguf", b"bbb")
+    manifest_for(models, {"a.gguf": a})
+
+    from core.models import pin_single, verify_weights
+
+    pin_single(models / "b.gguf")
+    assert {p.name for p in verify_weights(models)} == {"a.gguf", "b.gguf"}

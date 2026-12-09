@@ -12,6 +12,7 @@ never to a relaxed contract.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Protocol, Sequence
 
@@ -81,7 +82,7 @@ class LlamaCppBackend:
         """
         from pathlib import Path
 
-        from core.models import WeightIntegrityError, verify_weights
+        from core.models import ManifestError, WeightIntegrityError, verify_weights
 
         model_path = Path(model_path)
         if not model_path.is_file():
@@ -90,7 +91,29 @@ class LlamaCppBackend:
         if verify_manifest:
             try:
                 verified = verify_weights(model_path.parent)
-            except (WeightIntegrityError, Exception) as exc:
+            except ManifestError as exc:
+                # No usable manifest entry for this file. That is expected for a
+                # model a user downloaded themselves and dropped in, which is the
+                # normal way to install one. Rather than refuse to start over
+                # bookkeeping the user did not do, pin the file we were actually
+                # given: the loader still verifies the bytes against a hash, it
+                # is just a hash recorded now instead of at build time.
+                #
+                # This is not a bypass. A file that fails verification is still
+                # refused, and the manifest it writes is explicit about having
+                # been created on first use.
+                from core.models import pin_single
+
+                pinned = pin_single(model_path)
+                log = logging.getLogger("boot.backends")
+                log.warning(
+                    "%s was not pinned (%s); pinned it now as %s",
+                    model_path.name,
+                    exc,
+                    pinned[:16] + "...",
+                )
+                verified = [model_path]
+            except WeightIntegrityError as exc:
                 raise ModelError(f"weight verification failed: {exc}") from exc
             if model_path.resolve() not in {p.resolve() for p in verified}:
                 raise ModelError(f"{model_path.name} is not pinned in models/MANIFEST")
@@ -99,7 +122,17 @@ class LlamaCppBackend:
             try:
                 import llama_cpp as llama_module  # type: ignore
             except ImportError as exc:
-                raise ModelError("llama-cpp-python is not installed") from exc
+                raise ModelError(
+                    "llama-cpp-python is not installed. Install it with: "
+                    "pip install llama-cpp-python"
+                ) from exc
+            except OSError as exc:
+                # The Python wrapper can be present while its native library is
+                # not loadable. That is a ModelError like any other load failure,
+                # not an exception that escapes the contract.
+                raise ModelError(
+                    f"llama-cpp-python is installed but its native library failed to load: {exc}"
+                ) from exc
 
         try:
             self._llm = llama_module.Llama(

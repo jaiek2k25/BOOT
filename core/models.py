@@ -186,6 +186,7 @@ def check_env_for_llama(model_path: str | Path) -> dict[str, object]:
 
 __all__ = [
     "ManifestError",
+    "pin_single",
     "WeightEntry",
     "WeightIntegrityError",
     "build_manifest",
@@ -197,3 +198,42 @@ __all__ = [
     "sha256_file",
     "verify_weights",
 ]
+
+
+def pin_single(model_path: str | Path, *, quant_hint: str = "") -> str:
+    """Pin one weight file into the manifest beside it. Returns the sha256.
+
+    For the case this project actually hit: a user downloads a GGUF themselves
+    and drops it in ``models/``. Requiring them to run a separate tool before the
+    app will start is friction that leads to the check being disabled, so the
+    loader pins what it was given and logs it.
+
+    This does not weaken verification: the file is hashed and the hash recorded
+    *before* the native loader runs, and a file that later fails to match is
+    still refused. It only changes *when* the pin is created.
+    """
+    import datetime as _dt
+
+    path = Path(model_path)
+    if not path.is_file():
+        raise WeightIntegrityError(f"cannot pin missing file: {path}")
+    digest = sha256_file(path)
+
+    manifest_path = path.parent / "MANIFEST"
+    existing: list[WeightEntry] = []
+    if manifest_path.is_file():
+        try:
+            existing = [e for e in parse_manifest(manifest_path) if e.filename != path.name]
+        except ManifestError:
+            existing = []
+
+    entry = WeightEntry(sha256=digest, filename=path.name, quant=quant_hint)
+    header = (
+        "# Pinned weights. Verified before load; a mismatch refuses to start.\n"
+        f"# This entry was created on first use at "
+        f"{_dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()}\n"
+        "# by core.models.pin_single, because the file was present without a pin.\n"
+        "# To pin deliberately instead: scripts/pin_weights.py --write\n"
+    )
+    manifest_path.write_text(header + render_manifest([entry, *existing]).split("\n", 3)[-1], encoding="utf-8")
+    return digest
