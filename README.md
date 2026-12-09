@@ -8,45 +8,70 @@ instruction. Models propose. The executor commits.
 
 ## Status
 
-V1 core is built and green. **Read the gaps before calling this shippable.**
+`189 passed, 1 skipped`
 
 | Area | State |
 | :--- | :--- |
 | Contracts (`schemas.py`) | Frozen, tested |
-| Executor — Rust (`executor/src/lib.rs`) | **Written, not compiled.** No Rust toolchain in the build environment |
-| Executor — Python reference | Green against 37 golden vectors |
-| Golden parity (Python ↔ Rust) | Harness complete; **Rust half has never run** |
-| Fetcher | Green (allowlist, scheme, port, size cap, redirects, no disk) |
-| Reader / Planner | Green with scripted backend; **llama.cpp path never executed** (no weights) |
-| Memory | Green: quarantine, corroboration ladder, append-only audit |
-| UI | Green: loopback, token, Host check, no external assets |
+| Executor — Rust (`executor/src/lib.rs`) | **Written, never compiled.** No toolchain, no route to one |
+| Executor — Python reference | Green against 37 golden vectors, all 14 verdicts |
+| Golden parity Python ↔ Rust | Harness complete; **Rust half has never run** — see below |
+| Fetcher | Green: allowlist, scheme, port, size cap, redirects, no disk |
+| Reader / Planner | Green. llama.cpp path exercised against an injected loader; **real inference never run** (no weights) |
+| Weight provenance | Green: manifest pinning, hash verification, refuses unpinned/tampered weights |
+| Memory | Green: quarantine, corroboration ladder, database-enforced append-only audit |
+| UI | Green: loopback, token, Host check, no external assets, attestation state shown |
+| **Image attestation** | **Green: Ed25519 signature over payload, fails closed on tamper/add/delete** |
+| **bootd daemon** | **Green: refuses unattested payloads, loopback, 0600 token file** |
+| **Image build** | **Works: signed payload + verified manifest. No kernel/initramfs (operator's)** |
 | Pack (battery-materials) | 25 glossary terms, 4 source tiers, 15 domain evals |
-| Image (`scripts/build_image.sh`) | Scaffold only; **does not produce a bootable image** |
 
-`121 passed, 1 skipped` — the skip is the native-module parity test, which needs
-`maturin`.
+### The one thing still unverified
+
+**The Rust executor has never been compiled.** This environment has no `cargo`,
+and `static.rust-lang.org` and `crates.io` are both unreachable, so it cannot be
+installed. The Rust core, its unit tests, and its golden-vector replay harness are
+all written and committed; the moment you have Rust:
+
+```bash
+python scripts/check_rust_parity.py     # exits 1 right now, by design
+cd executor && cargo test               # replays all 37 golden cases through Rust
+```
+
+`check_rust_parity.py` exists so CI cannot mistake *not run* for *passed*. It
+reports the Python half honestly (VERIFIED) and the Rust half as NOT VERIFIED.
 
 ---
 
 ## Verify it yourself
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install fastapi uvicorn python-multipart pyyaml httpx pytest
+python3 -m venv .venv
+.venv/bin/pip install fastapi uvicorn python-multipart pyyaml httpx pytest cryptography
 
-.venv/bin/python agent_core.py      # the four scenarios, 4/4
-.venv/bin/python -m pytest          # core suite + domain evals
+.venv/bin/python agent_core.py                    # four scenarios, 4/4
+.venv/bin/python -m pytest                        # 189 tests
+
+./scripts/build_image.sh --keys-dir build/keys    # signed payload
+.venv/bin/python scripts/boot_verify.py --root build/payload --public-key build/boot.pub
 ```
 
-`agent_core.py` labels its own backend on every run (`scripted`, `python-reference`).
-It never pretends a replay is a model.
+`agent_core.py` labels its own backend on every run (`scripted`,
+`python-reference`). It never pretends a replay is a model.
 
-### Building the Rust core
+### Run the daemon
 
 ```bash
-cd executor && cargo test                    # unit tests + golden vectors
-cd pybind && maturin develop --release       # then: from executor import BACKEND -> "rust-native"
-cd ../.. && pytest tests/test_executor_native.py
+.venv/bin/python -m core.daemon \
+    --payload-root build/payload --public-key build/boot.pub \
+    --endpoint /tmp/boot/endpoint --memory /tmp/boot/mem.db
+
+cat /tmp/boot/endpoint     # 127.0.0.1 / <port> / <token>, mode 0600
+curl "http://127.0.0.1:<port>/?token=<token>"
 ```
+
+Tamper with any file in `build/payload` and the daemon exits 10 without writing
+an endpoint file.
 
 ---
 
@@ -68,31 +93,40 @@ intent ──► Harness ──► CapabilityAuthority.mint ──► Capability
                              Watcher (nothing shared with the agent)
 ```
 
-Fourteen verdicts, all exercised by the golden vectors:
+### Attestation at boot
 
-`OK` `E_BAD_MAC` `E_UNKNOWN_KEY` `E_NOT_YET_VALID` `E_EXPIRED` `E_CAP_MISMATCH`
-`E_TASK_MISMATCH` `E_NONCE_MISMATCH` `E_NONCE_REPLAY` `E_ACTION_NOT_ALLOWED`
-`E_PATH_SHAPE` `E_PATH_NOT_ALLOWED` `E_VALUE_TOO_LARGE` `E_VALUE_SHAPE`
+```
+init ──► S00verify ──► boot_verify.py ──► verify_image()
+           │                (from initramfs, NOT the payload)
+           └── non-zero ──► do not start bootd, ever
+```
+
+Two different integrity mechanisms, deliberately not merged:
+
+| | Covers | Key type | Why |
+| :--- | :--- | :--- | :--- |
+| Capability HMAC | one grant, one task | symmetric | both ends on the appliance |
+| Image Ed25519 | the payload tree | asymmetric | signing key is offline; a compromised appliance cannot re-sign itself |
+
+Using an HMAC for the image would be a real flaw: the appliance would hold the
+key needed to forge its own boot.
 
 ### Why the executor is trustworthy
 
-- The MAC covers every granted field, length-prefixed and canonicalised. Edit
-  `allowed_paths` after signing and you get `E_BAD_MAC`, not a wider grant.
-- Signature is checked **first**, so an unsigned caller learns nothing else.
-- Nonce is consumed before the write, so a crash cannot leave it reusable.
-- Value limits are **byte** counts, matching Rust's `len()` — a 4097-character
-  string of 2-byte characters exceeds an 8192-byte cap even though it is only
-  4097 "characters".
-- Path is normalised and shape-checked before scope, so traversal is reported as
-  `E_PATH_SHAPE` rather than being mistaken for a scope miss.
+- MAC covers every granted field, length-prefixed. Edit `allowed_paths` after
+  signing and you get `E_BAD_MAC`, not a wider grant.
+- Signature checked **first**, so an unsigned caller learns nothing else.
+- Nonce consumed before the write, so a crash cannot leave it reusable.
+- Value limits are **byte** counts, matching Rust's `len()`.
+- Path normalised and shape-checked before scope, so traversal is
+  `E_PATH_SHAPE`, not a scope miss.
 - Zero third-party crates inside the boundary; SHA-256 and HMAC are in-file.
 
 ### Scope is a subtree grant
 
-Granting `notes` permits `notes/archive/x`. That is an **issuance** decision made
-in `policies/tools.yaml`, not verifier behaviour to rely on. Narrow the policy
-when a task needs one directory — `tests/test_scenarios.py` asserts this
-explicitly so nobody discovers it in production.
+Granting `notes` permits `notes/archive/x`. That is an **issuance** decision in
+`policies/tools.yaml`, not verifier behaviour. Narrow the policy when a task needs
+one directory — `tests/test_scenarios.py` asserts this explicitly.
 
 ---
 
@@ -105,6 +139,9 @@ agent_core.py          single-file runner: the four scenarios
 core/
   harness.py           the only place authority is minted or the executor called
   authority.py         capability issuance
+  attest.py            Ed25519 image signing and verification
+  daemon.py            bootd: attest, then serve on loopback
+  models.py            weight manifest pinning and hash verification
   fetcher.py           egress allowlist, in-memory only
   reader.py            text -> Claim, no tools, no keys, no network
   planner.py           intent -> Proposal, no keys, no network
@@ -112,44 +149,45 @@ core/
   watcher.py           independent observation
   ui/app.py            FastAPI on 127.0.0.1
 executor/
-  src/lib.rs           THE authority (Rust, zero deps)
+  src/lib.rs           THE authority (Rust, zero deps, uncompiled here)
   reference/           Python mirror, verdict-identical
   pybind/              PyO3 binding + maturin config
+  tests/golden.rs      replays the golden vectors through Rust
 packs/battery-materials/
 policies/tools.yaml    least-authority tool grants
-tests/                 121 tests, including the four scenarios
+tests/                 189 tests including the four scenarios
 tests/golden/          37 verification cases pinning Python == Rust
-scripts/               gen_golden, ingest_pack, build_image, pre-commit
+scripts/               gen_golden, ingest_pack, sign_image, boot_verify,
+                       S00verify, build_image, pin_weights, check_rust_parity,
+                       pre-commit
 ```
 
 ## Guardrails
 
-`.git/hooks/pre-commit` (install: `cp scripts/pre-commit .git/hooks/`):
+`.git/hooks/pre-commit` (`cp scripts/pre-commit .git/hooks/`):
 
 1. Refuses changes to `executor/` or `schemas.py` unless `ALLOW_CORE=1`.
 2. Fails if a test diff removes more assertions than it adds.
 3. Refuses `except: pass` and network imports outside the fetcher.
 
-`tests/test_invariants.py` enforces the same rules structurally: only
-`harness.py` mints, only `harness.py` commits, only `fetcher.py` imports
-`urllib`, and `schemas.py` imports nothing that can do I/O.
-
----
+`tests/test_invariants.py` enforces the same structurally: only `harness.py`
+mints, only `harness.py` commits, only `fetcher.py` imports `urllib`, and
+`schemas.py` imports nothing that can do I/O.
 
 ## Known gaps
 
 **Blocking V1:**
 
-1. `executor/src/lib.rs` has never been compiled. Run `cargo test` first — the
-   golden suite is written and waiting.
-2. No weight has been loaded. The `LlamaCppBackend` path is written but untested.
-3. `scripts/build_image.sh` is a scaffold. `bootd` and the initramfs signature
-   check do not exist, so the image will not boot. The script says so and exits
-   non-zero rather than emitting a plausible-looking artefact.
-4. `models/MANIFEST` is an empty template. The build refuses to run without it.
+1. **Rust executor never compiled.** Run `cargo test` on a machine with Rust.
+2. **No real inference.** No GGUF is present. The llama.cpp plumbing is tested
+   against an injected loader; `LlamaCppBackend` will verify and load a pinned
+   weight, but has never produced a token. Drop a GGUF in `models/`, run
+   `scripts/pin_weights.py --write`, and it will.
+3. **No kernel or initramfs.** `build_image.sh` produces an attested *payload*.
+   The boot chain (`S00verify` from initramfs, read-only mount, no shell) is
+   documented in `build/README-INSTALL.md` and is the operator's to assemble.
+4. **No lab measurement.** Hours saved on search and citation verification is a
+   week-9 activity, and no amount of green tests substitutes for it.
 
 **Deliberate omissions (V1 scope):** second pack, second language, Migration Kit,
 consumer tier, TEE, unikernel.
-
-**Not yet measured:** hours saved on search and citation verification. That is a
-week-9 lab activity, and no amount of green tests substitutes for it.

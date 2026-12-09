@@ -1,7 +1,19 @@
-# Pinned weights. sha256  filename
-# Populate by placing the GGUF in models/ then running:
-#   sha256sum models/*.gguf
-# Until a line here matches a file on disk, the image build refuses to run.
+# Pinned weights.
 #
-# Example format (do not paste a real hash unless you computed it yourself):
-# <64 hex chars>  qwen3-1.7b-instruct-q4_k_m.gguf
+# Verified by core/models.py before llama.cpp ever loads them. A hash mismatch
+# refuses to start; it is never a warning.
+#
+# Generate with:
+#   python scripts/pin_weights.py --models models --quant Q4_K_M
+#
+# Format: <sha256>  <filename>  [params=1.7B]  [quant=Q4_K_M]
+# The trailing columns are optional and informational.
+#
+# This file is intentionally empty of entries. Boot refuses to load an unpinned
+# weight, and the image build refuses to run without a matching entry. An empty
+# manifest is a correct state for a repo without weights; it is not a placeholder
+# to be filled with a plausible-looking hash.
+#
+# Expected for the reference build (hash omitted deliberately: compute it from
+# the file you actually have, never copy one from a document or a chat):
+#   <sha256>  qwen3-1.7b-instruct-q4_k_m.gguf  params=1.7B  quant=Q4_K_M

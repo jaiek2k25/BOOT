@@ -1,0 +1,53 @@
+#!/bin/sh
+# BOOT boot-time attestation. Runs from init before anything writable is mounted.
+#
+# Exit non-zero and init does not start bootd. There is no "warn and continue"
+# path, and deliberately so: a box that boots an unattested payload is a box
+# whose audit log cannot be trusted afterwards.
+#
+# BOOTSTRAP ORDER (important):
+#   The verifier and the public key must come from the read-only initramfs, NOT
+#   from the payload being verified. A verifier stored inside the payload can be
+#   replaced along with everything else it is supposed to check - a verifier that
+#   always exits 0 is a trivially valid-looking payload. BOOT_VERIFIER therefore
+#   points at the initramfs copy in a real image:
+#
+#       BOOT_VERIFIER=/run/initramfs/boot_verify.py
+#       BOOT_PUBKEY=/run/initramfs/boot.pub
+#
+#   The payload's own copy of scripts/boot_verify.py is still listed in the
+#   signed manifest, so tampering with it is detected by the trusted copy.
+
+set -eu
+
+PAYLOAD="${BOOT_PAYLOAD:-/opt/boot}"
+PUBKEY="${BOOT_PUBKEY:-/etc/boot/boot.pub}"
+PYTHON="${BOOT_PYTHON:-/usr/bin/python3}"
+# Default to the initramfs copy. Falling back to the payload copy is a
+# development convenience and is logged as such, because it is weaker.
+VERIFIER="${BOOT_VERIFIER:-/run/initramfs/boot_verify.py}"
+
+if [ ! -x "$PYTHON" ]; then
+    echo "S00verify: no python at $PYTHON" >&2
+    exit 3
+fi
+
+if [ ! -r "$PUBKEY" ]; then
+    echo "S00verify: public key $PUBKEY not present; refusing to boot" >&2
+    exit 3
+fi
+
+if [ ! -r "$VERIFIER" ]; then
+    if [ -r "$PAYLOAD/scripts/boot_verify.py" ]; then
+        echo "S00verify: WARNING: initramfs verifier missing, using the payload copy." >&2
+        echo "S00verify: this is self-referential and NOT a production configuration." >&2
+        VERIFIER="$PAYLOAD/scripts/boot_verify.py"
+    else
+        echo "S00verify: no verifier at $VERIFIER; refusing to boot" >&2
+        exit 3
+    fi
+fi
+
+exec "$PYTHON" "$VERIFIER" \
+    --root "$PAYLOAD" \
+    --public-key "$PUBKEY"

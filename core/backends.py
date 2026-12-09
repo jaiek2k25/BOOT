@@ -59,35 +59,77 @@ class LlamaCppBackend:
 
     name = "llamacpp"
 
-    def __init__(self, model_path: str, *, n_ctx: int = 4096, n_threads: int | None = None) -> None:
+    def __init__(
+        self,
+        model_path: str,
+        *,
+        n_ctx: int = 4096,
+        n_threads: int | None = None,
+        verify_manifest: bool = True,
+        llama_module=None,
+    ) -> None:
+        """Load a pinned GGUF.
+
+        `verify_manifest` must stay True in production: weights are checked
+        against models/MANIFEST before the native loader ever sees them, so a
+        swapped file is refused rather than loaded.
+
+        `llama_module` exists so the real code path can be exercised in tests
+        without a 1.1 GB file or a compiled extension. Passing it is the only
+        way to substitute the loader; there is no environment-variable override,
+        because an env var that swaps the model loader is a backdoor.
+        """
         from pathlib import Path
 
-        if not Path(model_path).is_file():
+        from core.models import WeightIntegrityError, verify_weights
+
+        model_path = Path(model_path)
+        if not model_path.is_file():
             raise ModelError(f"model not found: {model_path}")
+
+        if verify_manifest:
+            try:
+                verified = verify_weights(model_path.parent)
+            except (WeightIntegrityError, Exception) as exc:
+                raise ModelError(f"weight verification failed: {exc}") from exc
+            if model_path.resolve() not in {p.resolve() for p in verified}:
+                raise ModelError(f"{model_path.name} is not pinned in models/MANIFEST")
+
+        if llama_module is None:
+            try:
+                import llama_cpp as llama_module  # type: ignore
+            except ImportError as exc:
+                raise ModelError("llama-cpp-python is not installed") from exc
+
         try:
-            from llama_cpp import Llama  # type: ignore
-        except ImportError as exc:  # pragma: no cover
-            raise ModelError("llama-cpp-python is not installed") from exc
-        self._llm = Llama(
-            model_path=model_path,
-            n_ctx=n_ctx,
-            n_threads=n_threads,
-            verbose=False,
-        )
+            self._llm = llama_module.Llama(
+                model_path=str(model_path),
+                n_ctx=n_ctx,
+                n_threads=n_threads,
+                verbose=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - native loader raises many types
+            raise ModelError(f"failed to load model: {exc}") from exc
 
     def complete(self, system: str, user: str, *, max_tokens: int = 1024) -> str:
-        out = self._llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            temperature=0.0,
-            max_tokens=max_tokens,
-        )
         try:
-            return out["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:  # pragma: no cover
+            out = self._llm.create_chat_completion(
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                temperature=0.0,
+                max_tokens=max_tokens,
+            )
+        except Exception as exc:  # noqa: BLE001 - a crashed inference is a ModelError
+            raise ModelError(f"inference failed: {exc}") from exc
+        try:
+            content = out["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
             raise ModelError("backend returned an unexpected shape") from exc
+        if not isinstance(content, str):
+            raise ModelError(f"backend returned non-text content: {type(content).__name__}")
+        return content
 
 
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)

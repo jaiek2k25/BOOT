@@ -67,6 +67,7 @@ PAGE = """<!DOCTYPE html>
 <body>
 <h1>BOOT &mdash; offline research appliance</h1>
 <p>Backend: <strong>{backend}</strong> &middot; Egress: allowlist only &middot; Binds 127.0.0.1</p>
+<p class="{attest_class}">Image attestation: <strong>{attest_text}</strong></p>
 
 <fieldset>
   <legend>Intent</legend>
@@ -120,7 +121,7 @@ def _rows(rows: list[dict], columns: list[str], cls=None) -> str:
     return f"<table><tr>{head}</tr>{''.join(body)}</table>"
 
 
-def create_app(*, token: str, state_provider) -> FastAPI:
+def create_app(*, token: str, state_provider, attested: bool | None = None) -> FastAPI:
     """Build the app. `state_provider` returns the live Harness, late-bound so
     the UI never owns the keys or the model."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -152,8 +153,20 @@ def create_app(*, token: str, state_provider) -> FastAPI:
             if r["status"] not in ("INGEST", "PROMOTE")
         ][:8]
         audit_rows = harness.memory.audit_rows(limit=50)
+        if attested is True:
+            attest_text = "verified (Ed25519, payload manifest)"
+            attest_class = "ok"
+        elif attested is False:
+            attest_text = "NOT VERIFIED &mdash; development build, do not trust this audit log"
+            attest_class = "bad"
+        else:
+            attest_text = "unknown"
+            attest_class = ""
+
         page = PAGE.format(
             backend=html.escape(BACKEND),
+            attest_text=attest_text,
+            attest_class=attest_class,
             token=html.escape(token),
             proposals=_rows(
                 proposals_rows,

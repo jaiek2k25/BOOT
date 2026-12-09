@@ -121,3 +121,39 @@ def test_agents_md_exists_and_states_the_invariant():
     text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "Models propose" in text
     assert "No model in the enforcement path" in text
+
+
+def test_pre_commit_hook_distinguishes_listening_from_connecting(tmp_path):
+    """The hook must flag an HTTP client but allow a loopback socket bind.
+
+    A guard that fires on `import socket` gets switched off by the first person
+    it blocks for the wrong reason, so the discrimination is tested.
+    """
+    import subprocess
+
+    repo = Path(__file__).resolve().parent.parent
+    hook = repo / "scripts" / "pre-commit"
+    assert hook.is_file()
+
+    work = tmp_path / "repo"
+    work.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+    (work / "core").mkdir()
+    subprocess.run(["git", "config", "user.email", "t@t"], cwd=work, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=work, check=True)
+
+    def stage(filename: str, body: str) -> int:
+        (work / "core" / filename).write_text(body)
+        subprocess.run(["git", "add", "-A"], cwd=work, check=True)
+        return subprocess.run(
+            ["bash", str(hook)], cwd=work, capture_output=True, text=True
+        ).returncode
+
+    # An outbound HTTP client outside the fetcher is a violation.
+    assert stage("bad.py", "import requests\nrequests.get('http://x')\n") == 1
+
+    subprocess.run(["git", "rm", "-q", "--cached", "core/bad.py"], cwd=work, check=True)
+    (work / "core" / "bad.py").unlink()
+
+    # Binding a local socket to find a free port is not.
+    assert stage("good.py", "import socket\ns = socket.socket()\ns.bind(('127.0.0.1', 0))\n") == 0

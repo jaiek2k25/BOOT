@@ -87,3 +87,34 @@ def test_page_escapes_model_output(harness):
     page = c.get("/?token=t").text
     assert "<img src=x" not in page
     assert "&lt;img" in page
+
+
+def test_attestation_state_is_visible_to_the_operator(harness):
+    """An operator must never mistake a dev run for a booted appliance."""
+    for attested, expected, cls in (
+        (True, "verified", "ok"),
+        (False, "NOT VERIFIED", "bad"),
+        (None, "unknown", ""),
+    ):
+        app = create_app(token="t", state_provider=lambda: harness, attested=attested)
+        c = TestClient(app, base_url="http://127.0.0.1")
+        page = c.get("/?token=t").text
+        assert expected in page, (attested, expected)
+
+
+def test_missing_tests_for_models_dir_selection(tmp_path):
+    """daemon.select_backends must never silently pick one of several weights."""
+    from core.daemon import select_backends
+
+    (tmp_path / "a.gguf").write_bytes(b"a")
+    (tmp_path / "b.gguf").write_bytes(b"b")
+    with pytest.raises(SystemExit):
+        select_backends(tmp_path)
+
+
+def test_scripted_backend_is_used_when_no_weights_exist(tmp_path):
+    from core.daemon import select_backends
+
+    reader, planner, kind = select_backends(tmp_path)
+    assert kind == "scripted"
+    assert reader.name == "scripted"

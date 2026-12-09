@@ -57,8 +57,16 @@ while read -r f; do
         fi
       fi
       if [[ "$f" == core/* ]] && ! [[ "$f" == core/fetcher.py ]]; then
-        if git diff --cached -U0 -- "$f" | grep -qE '^\+.*\b(import urllib|import socket|from urllib|import requests|import httpx)'; then
-          echo "pre-commit: $f adds a network import outside the fetcher." >&2
+        # Outbound HTTP is the thing that matters, not the module name. `socket`
+        # is legitimate for binding a loopback listener (the daemon discovers a
+        # free port that way); `urllib`/`requests`/`httpx`/`http.client` are how
+        # data actually leaves the box. `socket.connect` is called out too.
+        if git diff --cached -U0 -- "$f" | grep -qE '^\+.*\b(import urllib|from urllib|import requests|import httpx|from httpx|import http\.client|from http\.client)'; then
+          echo "pre-commit: $f adds an HTTP client library outside the fetcher." >&2
+          status=1
+        fi
+        if git diff --cached -U0 -- "$f" | grep -qE '^\+.*\.connect\('; then
+          echo "pre-commit: $f adds a socket connect() outside the fetcher." >&2
           status=1
         fi
       fi
