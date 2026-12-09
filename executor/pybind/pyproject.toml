@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "boot_executor"
+description = "BOOT executor: Rust security core exposed to Python"
+requires-python = ">=3.11"
+dynamic = ["version"]
+
+[tool.maturin]
+module-name = "boot_executor"
+manifest-path = "Cargo.toml"
+features = ["extension-module"]

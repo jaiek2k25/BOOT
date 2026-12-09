@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "boot"
+version = "0.1.0"
+description = "BOOT: Bounded, Offline, Observable Trust - a provenance-bound research appliance"
+requires-python = ">=3.11"
+readme = "README.md"
+
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "python-multipart>=0.0.9",
+  "pyyaml>=6.0",
+  "llama-cpp-python>=0.2.79",
+  "sqlite-vec>=0.1.1",
+]
+
+[project.optional-dependencies]
+# Deliberately separate: the security core has no test-only dependencies, and
+# neither should the appliance image.
+dev = [
+  "pytest>=8.0",
+  "httpx>=0.27",
+  "maturin>=1.5",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "packs/battery-materials/evals"]
+addopts = "-q --strict-markers"
+filterwarnings = [
+  "error::DeprecationWarning:core.*",
+  "ignore::DeprecationWarning:starlette.*",
+  "ignore::DeprecationWarning:fastapi.*",
+]
+
+[tool.setuptools]
+py-modules = ["schemas", "conftest_helpers", "agent_core"]
+
+[tool.setuptools.packages.find]
+include = ["core*", "executor*"]
+
+# --- optional: build the Rust security core ---
+# cd executor/pybind && maturin develop --release
+# Then `from executor import BACKEND` reports "rust-native".

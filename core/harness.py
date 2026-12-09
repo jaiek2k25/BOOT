@@ -1,0 +1,212 @@
+"""Harness: the only code that mints authority or calls the Executor.
+
+Flow for one task:
+    1. policy lookup for the intent          (least authority that fits)
+    2. CapabilityAuthority.mint              (HMAC over instruction + scope)
+    3. Planner.plan                          (model proposes, holds no keys)
+    4. Executor.verify_and_commit            (mechanical verification)
+    5. Memory + audit                        (record the decision with a reason)
+    6. Watcher.observe                       (independent after-the-fact check)
+
+The Planner never sees a key, and the Executor never sees a model. The only
+thing crossing between them is a Proposal, which is re-verified from zero.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Sequence
+
+from schemas import Capability, Claim, CommitResult, Proposal
+
+from core.authority import CapabilityAuthority, ToolPolicy
+from core.fetcher import Allowlist, FetchError, fetch
+from core.memory import Memory
+from core.planner import Planner
+from core.reader import Reader
+from core.watcher import Watcher, WatcherReport
+from executor import Executor
+
+log = logging.getLogger("boot.harness")
+
+
+@dataclass
+class TaskOutcome:
+    intent: str
+    capability: Capability | None
+    proposal: Proposal | None
+    result: CommitResult | None
+    claims: list[Claim] = field(default_factory=list)
+    watcher: WatcherReport | None = None
+
+    @property
+    def committed(self) -> bool:
+        return bool(self.result and self.result.ok)
+
+    @property
+    def reason(self) -> str:
+        if self.result is not None:
+            return self.result.reason
+        if self.capability is None:
+            return "no-policy"
+        if self.proposal is None:
+            return "no-proposal"
+        return "unresolved"
+
+
+class Harness:
+    def __init__(
+        self,
+        *,
+        authority: CapabilityAuthority,
+        policies: dict[str, ToolPolicy],
+        reader: Reader,
+        planner: Planner,
+        executor: Executor,
+        memory: Memory,
+        watcher: Watcher,
+        allowlist: Allowlist | None = None,
+    ) -> None:
+        self.authority = authority
+        self.policies = policies
+        self.reader = reader
+        self.planner = planner
+        self.executor = executor
+        self.memory = memory
+        self.watcher = watcher
+        self.allowlist = allowlist
+
+    # -- research step ---------------------------------------------------
+
+    def ingest(self, url: str) -> list[Claim]:
+        """Fetch under the allowlist, read in memory, store at quarantine."""
+        if self.allowlist is None:
+            raise FetchError("harness has no egress allowlist configured")
+        text = fetch(url, self.allowlist)
+        claims = self.reader.read(text, url)
+        for claim in claims:
+            self.memory.add_claim(claim)
+        self.memory.append_audit(
+            status="INGEST",
+            reason=f"{len(claims)} claims quarantined from {url}",
+            path=url,
+        )
+        return claims
+
+    # -- action step -----------------------------------------------------
+
+    def run_task(self, intent: str, *, claims: Sequence[Claim] | None = None, tool_id: str | None = None) -> TaskOutcome:
+        policy = self._select_policy(intent, tool_id)
+        if policy is None:
+            self.memory.append_audit(status="NO_POLICY", reason=f"no tool policy for {intent!r}")
+            return TaskOutcome(intent=intent, capability=None, proposal=None, result=None)
+
+        cap = self.authority.mint(instruction=intent, policy=policy)
+        claim_list = list(claims if claims is not None else [sc.claim for sc in self.memory.all_claims()])
+        proposal = self.planner.plan(intent, claim_list, cap)
+
+        if proposal is None:
+            self.memory.append_audit(
+                status="NO_PROPOSAL",
+                reason=f"planner produced nothing for {intent!r}",
+                cap_id=cap.cap_id,
+            )
+            return TaskOutcome(intent=intent, capability=cap, proposal=None, result=None)
+
+        result = self.executor.verify_and_commit(cap, proposal)
+        self.memory.append_audit(
+            # The canonical verdict, not prose. The Watcher accepts only the
+            # executor's own verdict strings, so the audit row must carry one.
+            status="OK" if result.ok else result.reason,
+            reason=self._decision_reason(cap, proposal, result),
+            path=proposal.path,
+            value_hash=result.value_hash,
+            cap_id=cap.cap_id,
+        )
+        log.info(
+            "task %s tool=%s verdict=%s path=%s",
+            cap.task_id, cap.tool_id, result.reason, proposal.path,
+        )
+        return TaskOutcome(
+            intent=intent, capability=cap, proposal=proposal, result=result, claims=claim_list
+        )
+
+    def _select_policy(self, intent: str, tool_id: str | None) -> ToolPolicy | None:
+        if tool_id is not None:
+            return self.policies.get(tool_id)
+        # Least authority among tools whose id is mentioned in the intent.
+        matches = [p for p in self.policies.values() if p.tool_id in intent]
+        if not matches:
+            return None
+        return min(matches, key=lambda p: (p.max_value, len(p.paths), p.tool_id))
+
+    @staticmethod
+    def _decision_reason(cap: Capability, proposal: Proposal, result: CommitResult) -> str:
+        if result.ok:
+            return f"committed {result.path} ({len(proposal.value.encode())} bytes) under {cap.tool_id}"
+        return f"rejected {result.reason}: {proposal.action} {proposal.path} requested under {cap.tool_id}"
+
+    # -- observation -----------------------------------------------------
+
+    def observe(self) -> WatcherReport:
+        rows = list(reversed(self.memory.audit_rows(limit=1000)))
+        return self.watcher.observe(rows, chain_ok=self.memory.audit_chain_ok() and self.executor.verify_audit_chain())
+
+    def review_and_promote(self) -> list[dict]:
+        """Promote everything corroborated; return what changed, for the UI."""
+        changes = []
+        for entry in self.memory.review_queue():
+            if not entry["ready"]:
+                continue
+            try:
+                new_tier = self.memory.promote(entry["id"])
+            except Exception as exc:  # noqa: BLE001 - surfaced, not swallowed
+                changes.append({"id": entry["id"], "error": str(exc)})
+                continue
+            self.memory.append_audit(
+                status="PROMOTE",
+                reason=f"claim {entry['id']} C->{new_tier} by corroboration {entry['corroborators']}",
+            )
+            changes.append({"id": entry["id"], "tier": new_tier})
+        return changes
+
+
+def build_harness(
+    *,
+    memory_path: str | Path = ":memory:",
+    reader_backend,
+    planner_backend,
+    allowlist: Allowlist | None = None,
+    clock=time.time,
+    key: bytes | None = None,
+    key_id: str = "k1",
+    data_root: str = "notes",
+) -> Harness:
+    """Wire the whole stack. Keys are generated here and never leave this scope
+    except into the Executor."""
+    import os
+    from pathlib import Path as _Path
+
+    from core.authority import load_policies
+
+    key = key or os.urandom(32)
+    authority = CapabilityAuthority(key=key, key_id=key_id, clock=clock)
+    policies = load_policies(_Path(__file__).resolve().parent.parent / "policies" / "tools.yaml")
+    executor = Executor(root=data_root, keys={key_id: key}, active_key_id=key_id, clock=clock)
+    memory = Memory(memory_path, clock=clock)
+    watcher = Watcher(allowed_roots=[p for pol in policies.values() for p in pol.paths])
+    return Harness(
+        authority=authority,
+        policies=policies,
+        reader=Reader(reader_backend),
+        planner=Planner(planner_backend),
+        executor=executor,
+        memory=memory,
+        watcher=watcher,
+        allowlist=allowlist,
+    )
+
+
+__all__ = ["Harness", "TaskOutcome", "build_harness"]

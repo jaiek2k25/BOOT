@@ -1,0 +1,31 @@
+# Allowlisted hosts for the battery-materials pack.
+# Hosts are bare names: no scheme, no path, no port. The Fetcher derives its
+# egress allowlist from this file and nothing else.
+tiers:
+  - id: primary-literature
+    tier: A
+    label: Primary literature (peer-reviewed, DOI-minted)
+    hosts:
+      - battery.example.org
+      - www.nature.com
+      - pubs.acs.org
+      - www.sciencedirect.com
+  - id: national-labs
+    tier: A
+    label: National laboratory technical reports
+    hosts:
+      - www.osti.gov
+      - www.nrel.gov
+      - www.anl.gov
+  - id: standards-and-vendors
+    tier: B
+    label: Standards bodies and vendor datasheets
+    hosts:
+      - www.iec.ch
+      - www.electrochem.org
+  - id: review-material
+    tier: B
+    label: Reviewed secondary material
+    hosts:
+      - en.wikipedia.org
+      - batteryuniversity.com

@@ -1,0 +1,24 @@
+[package]
+name = "boot-executor-py"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "boot_executor"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", optional = true }
+
+[dependencies.boot-executor]
+package = "boot-executor"
+path = ".."
+
+[features]
+# `extension-module` is enabled by maturin (see pyproject.toml). Keeping it
+# optional means `cargo test` still links cleanly on a normal host.
+default = []
+extension-module = ["pyo3/extension-module"]
+# `cargo test` needs a linkable interpreter instead of the extension-module shim.
+test = ["pyo3/auto-initialize"]

@@ -1,0 +1,30 @@
+# weights: pinned by models/MANIFEST, never in git
+models/*.gguf
+models/*.bin
+
+# runtime state
+boot-ui.endpoint
+boot-memory.db
+boot-memory.db-wal
+boot-memory.db-shm
+notes/
+
+# build artefacts
+build/
+dist/
+*.img
+*.img.asc
+*.img.UNSIGNED
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# rust
+executor/target/
+executor/pybind/target/
+Cargo.lock.bak

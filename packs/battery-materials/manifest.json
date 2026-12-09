@@ -1,0 +1,32 @@
+{
+  "fingerprint": "ab49a7af34e21059b9c0e53240843cb99e08a2745abfff9247f901de4cdb35d7",
+  "glossary": {
+    "sha256": "2184c884327c80f96a73d8ec1899964f77422456cba75c4b5c0ebe693fd9d9e3",
+    "terms": 25
+  },
+  "language": "en",
+  "pack": "battery-materials",
+  "sources": {
+    "national-labs": {
+      "hosts": 3,
+      "sha256": "65f950e8931eab80e3f729a3ca0a2aca16360154da0b9371fa0ba1443bfde6c2",
+      "tier": "A"
+    },
+    "primary-literature": {
+      "hosts": 4,
+      "sha256": "868b58a994d4d99efa08964c0cb2843b6c609d3c43617e992ed81c01fc84cfa1",
+      "tier": "A"
+    },
+    "review-material": {
+      "hosts": 2,
+      "sha256": "9acc65bbe77146bf25ea06ed4179e5139b136e6367a135d4700f99091fa9e657",
+      "tier": "B"
+    },
+    "standards-and-vendors": {
+      "hosts": 2,
+      "sha256": "0671897dbf7de13971ebf091da0ff56df53c7e1c07a56758a499f34e79e96da1",
+      "tier": "B"
+    }
+  },
+  "version": 1
+}

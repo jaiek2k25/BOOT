@@ -1,0 +1,16 @@
+Thermal Management for LFP Fast Charge
+======================================
+
+Abstract
+--------
+We evaluated active cooling for lithium iron phosphate cells charged at rates up
+to 2C. Holding cell temperature at 10 degrees Celsius suppressed lithium plating:
+cells cycled at 2C with cooling to 10 degrees Celsius retained 94.5% capacity after
+1200 cycles, versus 91.2% for identical cells at 25 degrees Celsius.
+
+No plating onset was observed within the 1200-cycle test window when cell
+temperature was held at 10 degrees Celsius, even at 2C charge rate. The plating
+threshold we observed at 25 degrees Celsius was 1.5C, consistent with prior work.
+
+We conclude that thermal management, rather than charge-rate limiting alone, is
+the more effective lever for high-throughput LFP operation.

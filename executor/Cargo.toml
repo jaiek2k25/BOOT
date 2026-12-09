@@ -1,0 +1,20 @@
+[package]
+name = "boot-executor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "BOOT security core: capability verification and commit decisions"
+
+[dependencies]
+# Deliberately empty. The trust boundary carries no third-party code.
+# The PyO3 binding lives in executor/pybind and is built with maturin; it is a
+# separate crate so the verifier can be tested with a bare `cargo test`.
+
+[lib]
+name = "boot_executor_core"
+path = "src/lib.rs"
+
+[profile.release]
+# No `panic = "abort"`: it is incompatible with `cargo test --release`, and the
+# executor must stay testable in the configuration it ships in.
+overflow-checks = true

@@ -1,0 +1,83 @@
+# Battery materials glossary — battery-materials pack v1
+# Terms the Reader is expected to recognise and the eval suite probes.
+# `aliases` are accepted surface forms; `definition` is a one-line gloss used
+# for retrieval and for operator display, never as a claim with a citation.
+version: 1
+pack: battery-materials
+language: en
+terms:
+  - term: lithium iron phosphate
+    aliases: [LFP, LiFePO4]
+    definition: Cathode chemistry prized for thermal stability and cycle life at the cost of energy density.
+  - term: state of charge
+    aliases: [SoC, SOC]
+    definition: Fraction of usable capacity currently stored, expressed as a percentage.
+  - term: C-rate
+    aliases: [C rate, charge rate]
+    definition: Current normalised to capacity; 1C charges a full cell in one hour.
+  - term: solid electrolyte interphase
+    aliases: [SEI]
+    definition: Passivating film formed on the anode from electrolyte decomposition; grows slowly over cycling.
+  - term: lithium plating
+    aliases: [Li plating]
+    definition: Metallic lithium deposited on the anode instead of intercalating; grows at high charge rates or low temperature.
+  - term: capacity fade
+    aliases: [capacity retention, capacity loss]
+    definition: Loss of usable capacity relative to the initial value after cycling.
+  - term: scanning electron microscopy
+    aliases: [SEM]
+    definition: Electron imaging technique used for post-mortem examination of electrode surfaces.
+  - term: post-mortem analysis
+    aliases: [postmortem, teardown analysis]
+    definition: Destructive examination of a cycled cell to attribute degradation modes.
+  - term: coulombic efficiency
+    aliases: [CE]
+    definition: Ratio of charge extracted to charge inserted per cycle; deviations signal parasitic reactions.
+  - term: electrolyte decomposition
+    aliases: [electrolyte reduction, electrolyte oxidation]
+    definition: Breakdown of electrolyte salts or solvents at electrode surfaces, forming passivating films.
+  - term: intercalation
+    aliases: [insertion]
+    definition: Reversible insertion of lithium ions into a host lattice structure.
+  - term: graphite anode
+    aliases: [graphite negative electrode]
+    definition: Layered carbon host for lithium; the site of lithium plating when charge is too fast.
+  - term: thermal runaway
+    aliases: [cell thermal runaway]
+    definition: Self-accelerating exothermic decomposition; the failure mode LFP chemistry resists best.
+  - term: active material
+    aliases: [active mass]
+    definition: The fraction of electrode mass that actually stores lithium.
+  - term: calendar ageing
+    aliases: [calendar aging]
+    definition: Capacity loss over time at rest, independent of cycling.
+  - term: cycle life
+    aliases: [cycle number to failure]
+    definition: Number of full cycles before capacity falls below a stated threshold.
+  - term: depth of discharge
+    aliases: [DoD]
+    definition: Fraction of capacity removed from a full cell during a cycle.
+  - term: overpotential
+    aliases: [overvoltage]
+    definition: Voltage above thermodynamically required value driving a reaction; plating onset correlates with it.
+  - term: formation cycle
+    aliases: [formation, conditioning]
+    definition: Slow first cycles that build a stable passivating film before service.
+  - term: fast charge
+    aliases: [fast charging, rapid charge]
+    definition: Charging at rates well above 1C, typically 2C and above.
+  - term: charge-rate limit
+    aliases: [current limit, C-rate limit]
+    definition: Maximum C-rate a cell tolerates within a stated degradation budget.
+  - term: thermal management
+    aliases: [active cooling, battery cooling]
+    definition: Managing cell temperature to suppress degradation modes such as plating.
+  - term: degradation mode
+    aliases: [aging mechanism]
+    definition: Physical mechanism responsible for capacity or power loss.
+  - term: cell impedance
+    aliases: [internal resistance, ACIR, DCIR]
+    definition: Opposition to current flow, rising as the cell ages.
+  - term: LFP swelling
+    aliases: [cell swelling]
+    definition: Dimensional growth from gas generation and SEI accumulation.

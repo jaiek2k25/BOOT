@@ -1,0 +1,7 @@
+# Pinned weights. sha256  filename
+# Populate by placing the GGUF in models/ then running:
+#   sha256sum models/*.gguf
+# Until a line here matches a file on disk, the image build refuses to run.
+#
+# Example format (do not paste a real hash unless you computed it yourself):
+# <64 hex chars>  qwen3-1.7b-instruct-q4_k_m.gguf

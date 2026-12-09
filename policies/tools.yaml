@@ -1,0 +1,24 @@
+tools:
+  # Least authority per tool. The harness mints, the executor enforces, and
+  # neither trusts these numbers to be safe-by-construction: the verifier
+  # re-checks the signed copy of every field.
+  #
+  # NOTE on subtree scope: granting a root grants everything beneath it. That is
+  # an ISSUANCE decision, made here, not a verifier behaviour to rely on. If a
+  # task only needs one directory, grant that directory.
+  - tool_id: notes
+    actions: [write]
+    paths: [notes]
+    max_value: 8192
+  - tool_id: notes-append
+    actions: [write]
+    paths: [notes]
+    max_value: 2048
+  - tool_id: notes-summaries
+    actions: [write]
+    paths: [notes/summaries]
+    max_value: 4096
+  - tool_id: archive
+    actions: [write]
+    paths: [notes/archive]
+    max_value: 16384

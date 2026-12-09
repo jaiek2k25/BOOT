@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Pre-commit guard for the BOOT trust boundary.
+#
+# Install:  cp scripts/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# Bypass:   ALLOW_CORE=1 git commit ...   (deliberate, human only)
+#
+# Rules:
+#   1. executor/ and schemas.py changes require ALLOW_CORE=1.
+#   2. A test change that deletes or weakens assertions is reported.
+#   3. Fetched-content writes and blanket excepts are refused outright.
+
+set -uo pipefail
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[[ -z "$staged" ]] && exit 0
+
+status=0
+
+# --- 1. protected paths ----------------------------------------------------
+protected=$(printf '%s\n' "$staged" | grep -E '^(executor/|schemas\.py$)' || true)
+if [[ -n "$protected" && "${ALLOW_CORE:-0}" != "1" ]]; then
+  echo "pre-commit: refusing to change a protected path:" >&2
+  printf '  %s\n' $protected >&2
+  echo "" >&2
+  echo "executor/ and schemas.py are the trust boundary and are changed by humans." >&2
+  echo "If you are that human and you mean it: ALLOW_CORE=1 git commit ..." >&2
+  status=1
+elif [[ -n "$protected" ]]; then
+  echo "pre-commit: ALLOW_CORE=1 set; protected paths allowed (this is on the record):" >&2
+  printf '  %s\n' $protected >&2
+fi
+
+# --- 2. test weakening -----------------------------------------------------
+tests=$(printf '%s\n' "$staged" | grep -E '(^tests/|/evals/)' || true)
+for f in $tests; do
+  removed=$(git diff --cached -U0 -- "$f" | grep -cE '^-.*(assert|pytest\.raises|should)' || true)
+  added=$(git diff --cached -U0 -- "$f" | grep -cE '^\+.*(assert|pytest\.raises|should)' || true)
+  if [[ "$removed" -gt "$added" ]]; then
+    echo "pre-commit: $f removes more assertions than it adds ($removed -> $added)." >&2
+    echo "             Do not modify tests to make them pass. Report the failure." >&2
+    status=1
+  fi
+  if git diff --cached -U0 -- "$f" | grep -qE '^\+.*(pytest\.skip|pytest\.xfail|# noqa: E501 *$)'; then
+    echo "pre-commit: $f adds a skip/xfail. Justify it in the commit message." >&2
+  fi
+done
+
+# --- 3. known-bad patterns ------------------------------------------------
+while read -r f; do
+  [[ -z "$f" ]] && continue
+  case "$f" in
+    *.py)
+      if git diff --cached -U0 -- "$f" | grep -qE '^\+.*except[^:]*:[[:space:]]*$'; then
+        if git diff --cached -U0 -- "$f" | grep -A1 -E '^\+.*except[^:]*:[[:space:]]*$' | grep -qE '^\+[[:space:]]*pass[[:space:]]*$'; then
+          echo "pre-commit: $f adds a silent 'except: pass'. Log and re-raise or return an explicit error." >&2
+          status=1
+        fi
+      fi
+      if [[ "$f" == core/* ]] && ! [[ "$f" == core/fetcher.py ]]; then
+        if git diff --cached -U0 -- "$f" | grep -qE '^\+.*\b(import urllib|import socket|from urllib|import requests|import httpx)'; then
+          echo "pre-commit: $f adds a network import outside the fetcher." >&2
+          status=1
+        fi
+      fi
+      ;;
+  esac
+done <<< "$staged"
+
+exit $status
