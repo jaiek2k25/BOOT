@@ -122,7 +122,11 @@ def load_or_create_signing_key(path: str | Path) -> bytes:
             f"signing key {path} not found. This is deliberate: image signing keys "
             "are generated offline and never created automatically."
         )
-    data = path.read_bytes().strip()
+    data = path.read_bytes()
+    # 32 bytes exactly, and notably NOT stripped. A raw seed is binary: about one
+    # in eight ends in a byte .strip() would remove (0x09-0x0d, 0x20), which
+    # silently produced a 31-byte key that failed later as "wrong key size"
+    # rather than here as a bug.
     if len(data) != 32:
         raise AttestationError(f"{path}: expected a 32-byte Ed25519 seed, got {len(data)} bytes")
     return data

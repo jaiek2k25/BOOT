@@ -25,6 +25,7 @@ from schemas import Capability, Claim, CommitResult, Proposal
 from core.authority import CapabilityAuthority, ToolPolicy
 from core.fetcher import Allowlist, FetchError, fetch
 from core.memory import Memory
+from core.notes import NotesError, commit_note
 from core.planner import Planner
 from core.reader import Reader
 from core.watcher import Watcher, WatcherReport
@@ -78,6 +79,9 @@ class Harness:
         self.memory = memory
         self.watcher = watcher
         self.allowlist = allowlist
+        # Where committed notes land. The executor's own root, so "commit" means
+        # a file someone can open, not just a dict entry.
+        self.data_root = getattr(executor, "root", "notes")
 
     # -- research step ---------------------------------------------------
 
@@ -116,7 +120,15 @@ class Harness:
             )
             return TaskOutcome(intent=intent, capability=cap, proposal=None, result=None)
 
+        # Read the executor's record for this path BEFORE it commits: afterwards
+        # `files` holds the new value and the previous text is unrecoverable.
+        from executor import normalize_path
+
+        normalized = normalize_path(proposal.path) or ""
+        prior_text = getattr(self.executor, "files", {}).get(normalized)
+
         result = self.executor.verify_and_commit(cap, proposal)
+        durable_error = self._persist(result, proposal, prior_text)
         self.memory.append_audit(
             # The canonical verdict, not prose. The Watcher accepts only the
             # executor's own verdict strings, so the audit row must carry one.
@@ -126,6 +138,16 @@ class Harness:
             value_hash=result.value_hash,
             cap_id=cap.cap_id,
         )
+        if durable_error is not None:
+            # The executor verified and the commit is real; the bytes on disk are
+            # not. Say so in the audit log rather than report a clean success.
+            self.memory.append_audit(
+                status="NOTE_WRITE_FAILED",
+                reason=f"executor committed {proposal.path} but the note was not written: {durable_error}",
+                path=proposal.path,
+                cap_id=cap.cap_id,
+            )
+            log.error("note write failed for %s: %s", proposal.path, durable_error)
         log.info(
             "task %s tool=%s verdict=%s path=%s",
             cap.task_id, cap.tool_id, result.reason, proposal.path,
@@ -133,6 +155,23 @@ class Harness:
         return TaskOutcome(
             intent=intent, capability=cap, proposal=proposal, result=result, claims=claim_list
         )
+
+    def _persist(self, result: CommitResult, proposal: Proposal, prior_text: str | None) -> str | None:
+        """Write the committed value to disk. Returns an error string, or None.
+
+        Only reached when the executor said yes. `prior_text` is what the
+        executor had recorded for this path before this commit: an outside edit
+        would have diverged from it, and this refuses to clobber that edit.
+        """
+        if result is None or not result.ok or result.path is None:
+            return None
+        try:
+            commit_note(self.data_root, result.path, proposal.value, expected_prior=prior_text)
+        except NotesError as exc:
+            return str(exc)
+        except OSError as exc:
+            return f"{type(exc).__name__}: {exc}"
+        return None
 
     def _select_policy(self, intent: str, tool_id: str | None) -> ToolPolicy | None:
         if tool_id is not None:

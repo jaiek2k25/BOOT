@@ -113,8 +113,116 @@ def test_missing_tests_for_models_dir_selection(tmp_path):
 
 
 def test_scripted_backend_is_used_when_no_weights_exist(tmp_path):
+    """No weights must mean no real model - not a silent 0.6B or a silent network.
+
+    The concrete replay backends are named for what they are ("extractive",
+    "template") rather than the generic "scripted"; the property under test is
+    that nothing model-shaped or weight-bearing was selected.
+    """
     from core.daemon import select_backends
 
     reader, planner, kind = select_backends(tmp_path)
     assert kind == "scripted"
-    assert reader.name == "scripted"
+    assert reader.name not in ("llamacpp", "nvidia"), reader.name
+    assert planner.name not in ("llamacpp", "nvidia"), planner.name
+
+
+# -- preview binding ----------------------------------------------------
+
+
+def test_default_bind_is_still_loopback_and_the_allowlist_is_narrow():
+    """The preview escape hatch must not become the default."""
+    from core.ui.app import EXTRA_ALLOWED_HOSTS
+
+    assert LOOPBACK_BIND == "127.0.0.1"
+    assert ALLOWED_HOSTS == {"127.0.0.1", "localhost"}
+    assert EXTRA_ALLOWED_HOSTS == set()
+
+
+def test_widened_host_allowlist_admits_only_what_was_named(harness):
+    from core.ui import app as app_mod
+
+    app_mod.set_allowed_hosts(["preview-8000.sandbox.example"])
+    try:
+        c = TestClient(
+            create_app(token="t", state_provider=lambda: harness), base_url="http://127.0.0.1"
+        )
+        ok = c.get("/?token=t", headers={"host": "preview-8000.sandbox.example"})
+        assert ok.status_code == 200
+        # A different attacker-style host is still refused.
+        bad = c.get("/?token=t", headers={"host": "evil.example.com"})
+        assert bad.status_code == 403
+        # And loopback still works.
+        assert c.get("/?token=t", headers={"host": "localhost:9000"}).status_code == 200
+    finally:
+        app_mod.set_allowed_hosts([])
+
+
+def test_binding_a_public_interface_without_an_allowlist_refuses():
+    """Fail closed rather than serve a token-guarded page to an unknown Host."""
+    from core.ui.app import serve
+
+    with pytest.raises(SystemExit, match="refusing to bind"):
+        serve(state_provider=lambda: None, host="0.0.0.0")
+
+
+def test_host_suffix_accepts_the_domain_and_not_a_lookalike(harness):
+    from core.ui import app as app_mod
+
+    app_mod.set_allowed_hosts([], ["e2b.app"])
+    try:
+        c = TestClient(
+            create_app(token="t", state_provider=lambda: harness), base_url="http://127.0.0.1"
+        )
+        assert c.get("/?token=t", headers={"host": "45005-abc123.e2b.app"}).status_code == 200
+        # The whole point of a suffix over a wildcard: these must all fail.
+        for evil in (
+            "e2b.app.evil.com",
+            "not-e2b.app",
+            "e2b.app",
+            "evil.com/45005-abc123.e2b.app",
+        ):
+            assert c.get("/?token=t", headers={"host": evil}).status_code == 403, evil
+    finally:
+        app_mod.set_allowed_hosts([])
+
+
+def test_the_served_harness_has_an_allowlist_so_read_a_paper_works(tmp_path, monkeypatch):
+    """Regression: the demo UI was built with no allowlist.
+
+    Every "read a paper" request failed with "harness has no egress allowlist
+    configured" before the URL was even examined. Nothing in the suite noticed,
+    because the tests all build their own harness with an allowlist.
+    """
+    from core.runtime import default_allowlist
+
+    allow = default_allowlist()
+    assert allow.hosts, "the default pack must contribute hosts"
+    assert "battery.example.org" in allow.hosts
+
+    # A fixture citation needs no host, and must be readable through the
+    # harness that the UI actually serves.
+    from core.harness import build_harness
+    from schemas import Claim
+
+    h = build_harness(
+        memory_path=":memory:",
+        reader_backend=__import__("core.backends", fromlist=["ScriptedBackend"]).ScriptedBackend({}),
+        planner_backend=__import__("core.backends", fromlist=["ScriptedBackend"]).ScriptedBackend({}),
+        allowlist=allow,
+        key=b"k" * 32,
+        clock=lambda: 1_700_000_000,
+    )
+    claims = h.ingest("fixture://lfp-fast-charge")
+    assert claims == [] or all(isinstance(c, Claim) for c in claims)
+    # The audit row exists either way: the attempt was recorded.
+    statuses = [r["status"] for r in h.memory.audit_rows()]
+    assert "INGEST" in statuses
+
+
+def test_ingesting_without_an_allowlist_fails_loudly_not_silently(harness):
+    """The old behaviour, kept as a documented refusal rather than a crash."""
+    from core.fetcher import FetchError
+
+    with pytest.raises(FetchError, match="no egress allowlist"):
+        harness.ingest("fixture://lfp-fast-charge")

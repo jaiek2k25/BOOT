@@ -24,7 +24,6 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from core.authority import CapabilityAuthority, ToolPolicy, load_policies  # noqa: E402
-from core.backends import ScriptedBackend  # noqa: E402
 from core.fetcher import Allowlist  # noqa: E402
 from core.harness import Harness  # noqa: E402
 from core.memory import Memory  # noqa: E402
@@ -71,50 +70,37 @@ def _load_claims() -> list[Claim]:
     return claims
 
 
-def _build(clock=None, backend: str = "scripted") -> Harness:
+def _build(clock=None, backend: str = "auto") -> Harness:
     """Wire the stack. `backend` selects the model:
 
+    auto     - NVIDIA key if present, else a local GGUF, else scripted replay
     scripted - deterministic replays, no weights, no native dependency
-    llama    - the real GGUF through llama-cpp-python, pinned and verified
+    offline  - the real GGUF through llama-cpp-python, pinned and verified
+    online   - NVIDIA NIM over HTTPS; requires NVIDIA_API_KEY
     """
     import time
+
+    from core.runtime import select_backends
 
     clock = clock or time.time
     key = hashlib.sha256(b"agent-core-demo-key").digest()
     authority = CapabilityAuthority(key=key, key_id="demo-k1", clock=clock)
     policies = load_policies(ROOT / "policies" / "tools.yaml")
-    if backend == "llama":
-        from core.backends import LlamaCppBackend, ModelError
-        from core.models import find_weights
 
-        weights = find_weights(ROOT / "models")
-        if not weights:
-            raise SystemExit(
-                "no weights in models/.\n"
-                "  python scripts/fetch_model.py --models models\n"
-                "  or drop a .gguf into models/"
-            )
-        try:
-            model = LlamaCppBackend(str(weights[0]))
-        except ModelError as exc:
-            raise SystemExit(f"could not load {weights[0].name}: {exc}") from exc
-        reader_backend = planner_backend = model
-        model_note = f"llama.cpp ({weights[0].name})"
-    else:
-        reader_backend = planner_backend = ScriptedBackend({})
-        model_note = "scripted (deterministic; no GGUF weights loaded)"
-
+    selection = select_backends(ROOT / "models", mode=backend)
     harness = Harness(
         authority=authority,
         policies=policies,
-        reader=Reader(reader_backend),
-        planner=Planner(planner_backend),
+        reader=Reader(selection.reader),
+        planner=Planner(selection.planner),
         executor=Executor(root="notes", keys={"demo-k1": key}, active_key_id="demo-k1", clock=clock),
         memory=Memory(":memory:", clock=clock),
         watcher=Watcher(allowed_roots=[p for pol in policies.values() for p in pol.paths]),
         allowlist=Allowlist.from_source_tiers(load_sources(PACK / "sources.yaml")),
     )
-    harness.model_note = model_note
+    harness.model_note = selection.note
+    harness.model_kind = selection.kind
+    harness.online = selection.is_online
     return harness
 
 
@@ -274,6 +260,8 @@ def run_all(as_json: bool = False, backend: str = "scripted") -> int:
         print("BOOT core verification")
         print(f"  executor backend : {BACKEND}")
         print(f"  model backend    : {getattr(harness, 'model_note', 'scripted')}")
+        if getattr(harness, "online", False):
+            print("  privacy          : ONLINE - the source text of each document is sent to NVIDIA")
         print("  network          : none used")
         print()
         for r in results:
@@ -297,9 +285,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ui", action="store_true", help="start the local UI")
     parser.add_argument(
         "--backend",
-        choices=("scripted", "llama"),
-        default="scripted",
-        help="scripted: deterministic replays (default). llama: the real GGUF.",
+        choices=("auto", "scripted", "offline", "online"),
+        default="auto",
+        help=(
+            "auto (default): NVIDIA key if set, else a local GGUF, else scripted. "
+            "offline: local GGUF only. online: NVIDIA NIM only. scripted: no model."
+        ),
     )
     args = parser.parse_args(argv)
 
@@ -310,6 +301,16 @@ def main(argv: list[str] | None = None) -> int:
         print("starting UI on 127.0.0.1; endpoint written to boot-ui.endpoint")
         serve(state_provider=lambda: harness)
         return 0
+
+    if args.backend == "offline" and not (ROOT / "models").glob("*.gguf"):
+        print(
+            "no weights in models/.\n"
+            "  python scripts/fetch_model.py --models models\n"
+            "  or drop a .gguf into models/\n"
+            "  or run with --backend online and NVIDIA_API_KEY set",
+            file=sys.stderr,
+        )
+        return 1
 
     return run_all(as_json=args.json, backend=args.backend)
 

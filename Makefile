@@ -6,7 +6,7 @@
 
 PY ?= .venv/bin/python
 
-.PHONY: help verify rust python scenarios pack image daemon clean
+.PHONY: help verify rust python scenarios pack image daemon demo online offline clean
 
 help:
 	@sed -n '3,8p' $(MAKEFILE_LIST)
@@ -32,6 +32,17 @@ image:
 daemon:
 	@$(PY) -m core.daemon --payload-root build/payload --public-key build/boot.pub \
 	    --endpoint /tmp/boot/endpoint --memory /tmp/boot/mem.db
+
+demo:
+	@./scripts/demo.sh
+
+# Explicit modes: no guessing about which brain answered.
+offline:
+	@$(PY) agent_core.py --backend offline
+
+online:
+	@test -n "$$NVIDIA_API_KEY" || (echo "set NVIDIA_API_KEY first (free at build.nvidia.com)" >&2; exit 1)
+	@$(PY) agent_core.py --backend online
 
 clean:
 	@rm -rf build executor/target executor/pybind/target

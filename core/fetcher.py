@@ -7,6 +7,11 @@ Rules enforced here (see AGENTS.md):
   * Raw bytes are returned to the caller and never written to disk. No temp
     files, no caches, no logging of body content.
 
+Bundled documents use a `fixture://` URL and are served by core/local_sources.py
+without a socket. That is a separate, enumerable namespace, checked before the
+allowlist because it is not a URL at all: see the docstring on FIxture in
+core/local_sources.py for why it cannot be used to reach anything else.
+
 `fetch()` is the only function that opens a socket (via the opener's `open`
 call). tests/test_fetcher.py parses this file's AST and asserts no filesystem
 writes and no `tempfile`/`open(` builtin use, so "just for debugging" never
@@ -103,6 +108,17 @@ class _CappedReader:
 
 def fetch(url: str, allowlist: Allowlist, *, timeout: float = TIMEOUT_SECONDS, max_bytes: int = MAX_BYTES) -> str:
     """Return page text in memory. Raises FetchError/NotAllowed on any problem."""
+    from core import local_sources
+
+    if local_sources.is_fixture(url):
+        # Not a network fetch: a named, bundled document. Handled here so
+        # callers have one entry point and one exception type, and so the
+        # allowlist is genuinely not involved (a fixture has no host).
+        try:
+            return local_sources.read(url, max_bytes=max_bytes)
+        except local_sources.LocalSourceError as exc:
+            raise FetchError(str(exc)) from exc
+
     ok, why = allowlist.permits(url)
     if not ok:
         raise NotAllowed(f"{url}: {why}")

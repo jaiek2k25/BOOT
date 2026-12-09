@@ -278,3 +278,42 @@ def test_keygen_refuses_to_overwrite(tmp_path):
     )
     assert result.returncode != 0
     assert key.read_bytes() == b"existing", "an existing signing key must never be clobbered"
+
+
+def test_seed_ending_in_whitespace_is_read_whole(tmp_path):
+    """Regression: a raw 32-byte seed was read with .strip().
+
+    About one seed in eight ends in 0x09-0x0d or 0x20, so .strip() truncated it
+    to 31 bytes and the failure surfaced later as a wrong-size key. This picks
+    each whitespace byte deliberately instead of waiting for luck.
+    """
+    import pytest as _pytest
+
+    for tail in (0x20, 0x0A, 0x0D, 0x09, 0x00):
+        seed = bytes(range(31)) + bytes([tail])
+        path = tmp_path / f"seed-{tail:02x}.key"
+        path.write_bytes(seed)
+        assert attest.load_or_create_signing_key(path) == seed, f"tail 0x{tail:02x} was altered"
+
+    # And a genuinely short key is still refused, with the size in the message.
+    short = tmp_path / "short.key"
+    short.write_bytes(b"\x00" * 31)
+    with _pytest.raises(attest.AttestationError, match="got 31 bytes"):
+        attest.load_or_create_signing_key(short)
+
+
+def test_keygen_then_sign_survives_a_whitespace_heavy_seed(tmp_path, payload, monkeypatch):
+    """End to end through the CLI, with a seed that used to break it."""
+    import subprocess
+    import sys
+
+    key = tmp_path / "boot.key"
+    key.write_bytes(bytes([0x20] * 32))
+    root = Path(__file__).resolve().parent.parent
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts" / "sign_image.py"),
+         "--root", str(payload), "--key", str(key),
+         "--created", "2026-12-09T00:00:00+00:00"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr

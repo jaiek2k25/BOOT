@@ -8,6 +8,14 @@
 #   1. executor/ and schemas.py changes require ALLOW_CORE=1.
 #   2. A test change that deletes or weakens assertions is reported.
 #   3. Fetched-content writes and blanket excepts are refused outright.
+#
+# Network exceptions are an explicit, named list, never a pattern match that
+# grows quietly. There are two, for two different reasons:
+#   core/fetcher.py  retrieval, gated by the egress allowlist
+#   core/remote.py   the online model backend (NVIDIA). Opt-in by flag and by
+#                    env var, announced in the UI, and covered by the invariant
+#                    test that pins this list to exactly these two. If you need a
+#                    third, you are changing the trust boundary: say so here.
 
 set -uo pipefail
 
@@ -56,13 +64,16 @@ while read -r f; do
           status=1
         fi
       fi
-      if [[ "$f" == core/* ]] && ! [[ "$f" == core/fetcher.py ]]; then
+      if [[ "$f" == core/* ]] && ! [[ "$f" == core/fetcher.py || "$f" == core/remote.py ]]; then
         # Outbound HTTP is the thing that matters, not the module name. `socket`
         # is legitimate for binding a loopback listener (the daemon discovers a
         # free port that way); `urllib`/`requests`/`httpx`/`http.client` are how
         # data actually leaves the box. `socket.connect` is called out too.
         if git diff --cached -U0 -- "$f" | grep -qE '^\+.*\b(import urllib|from urllib|import requests|import httpx|from httpx|import http\.client|from http\.client)'; then
-          echo "pre-commit: $f adds an HTTP client library outside the fetcher." >&2
+          echo "pre-commit: $f adds an HTTP client library outside the allowlist." >&2
+          echo "             Only core/fetcher.py (retrieval) and core/remote.py" >&2
+          echo "             (online model backend) may do this. Say why in the" >&2
+          echo "             hook itself if that needs to change." >&2
           status=1
         fi
         if git diff --cached -U0 -- "$f" | grep -qE '^\+.*\.connect\('; then

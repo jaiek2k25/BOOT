@@ -6,9 +6,106 @@ instruction. Models propose. The executor commits.
 
 ---
 
+## Try it in one command
+
+```bash
+git clone <this repo> && cd BOOT
+./scripts/demo.sh
+```
+
+That is the whole demo. It creates `.venv`, installs five small packages, works
+out which brain it has, prints that choice, runs the four scenarios, and then
+serves the UI and prints a URL with its token. **No model download, no API key,
+no network required.** With neither weights nor a key it uses a deterministic
+replay (an extractive reader and a template planner) so the executor, the audit
+chain, and the review queue are all still real.
+
+```bash
+./scripts/demo.sh --check            # scenarios only, then exit
+./scripts/demo.sh --mode offline     # require the local GGUF
+./scripts/demo.sh --mode online      # require NVIDIA_API_KEY
+./scripts/demo.sh --preview          # bind 0.0.0.0 for a remote browser
+                                     # (container/sandbox only; still token-gated)
+./scripts/demo.sh --fetch-model      # add the 397 MB offline weights (verified)
+```
+
+GitHub's release-asset upload endpoint is not reachable from the environment this
+repo is developed in, so the weights are not published as a release asset. They
+are obtainable two ways that both verify every byte: `--fetch-model` above, or a
+manual download dropped into `models/`. Neither is required for the demo.
+
+In the UI: pick a bundled paper, press **Read**, then type an intent and press
+**Propose**. A file appears at `notes/findings.md` with the cited claims in it.
+That last part is new — commits used to update memory and the audit log while
+writing nothing to disk.
+
+## Two ways to run the model
+
+The same four scenarios run against either brain. The difference is a flag and a
+real trade-off, which the UI states on every page.
+
+| | `--mode offline` | `--mode online` |
+| :--- | :--- | :--- |
+| What runs | Qwen3-0.6B Q4_K_M via llama-cpp-python | `meta/llama-3.3-70b-instruct` via NVIDIA NIM |
+| Needs | 397 MB GGUF in `models/` | `NVIDIA_API_KEY` (free at build.nvidia.com) |
+| Speed | a few seconds per read on CPU | ~1 s per read |
+| Quality | small; uncalibrated confidence | much better at extraction |
+| **Privacy** | **nothing leaves the machine** | **the source text of each document is sent to NVIDIA** |
+| Cost | free | free tier, ~40 requests/min |
+
+```bash
+python scripts/fetch_model.py --models models   # offline: fetch + verify weights
+# or: ./scripts/demo.sh --fetch-model
+export NVIDIA_API_KEY=nvapi-...                 # online
+./scripts/demo.sh --mode auto                   # online if keyed, else offline
+```
+
+`--mode auto` (the default) prefers online when a key is present, then local
+weights, then replay. It never silently *picks* a network path: `--mode online`
+with no key exits, and `--mode offline` with no weights exits.
+
+### What online mode does and does not change
+
+Online mode is the only place in this codebase, besides the fetcher, that opens
+a socket, and it lives in one file (`core/remote.py`) so that stays auditable:
+
+* **Reader and Planner still import no network code.** `tests/test_invariants.py`
+  asserts exactly two modules may import `urllib`: `fetcher.py` and `remote.py`.
+* **The egress allowlist still governs retrieval.** A model endpoint is not a
+  license to fetch anything; the allowlist is untouched.
+* **The write path is untouched.** The Executor still verifies every field from
+  scratch and is still the only thing that commits. Model output cannot mint
+  authority, online or offline.
+* **The API key never reaches a log line or an exception message.** Redaction is
+  value-based and pattern-based (`nvapi-…`), and tested.
+* **Non-HTTPS endpoints are refused**, except plain HTTP on loopback, which is
+  what a self-hosted NIM container serves and what never leaves the host.
+
+The honest cost: in online mode the text of the documents you read is sent to a
+third party. That is why it is opt-in, labelled in the UI banner, and never the
+silent fallback.
+
+---
+
+## Reading papers with no network
+
+The demo hostnames (`battery.example.org`) are reserved documentation names and
+do not resolve, so a fresh clone cannot fetch them. Three papers are therefore
+bundled and addressed as `fixture://lfp-fast-charge`, `fixture://sei-growth`,
+`fixture://thermal-management`.
+
+A `fixture://` URL is not a filesystem path and not a URL bypass: the name is
+looked up in a static map of three files, `..` and `/` are rejected, and the
+bytes never touch disk on the way in. Real fetches over HTTPS, under the
+allowlist, still work when a host resolves — that is what the second form in the
+UI does.
+
+
+---
+
 ## Status
 
-`191 passed, 1 skipped`
+`280 passed, 1 skipped`
 
 **Both halves of the executor are now verified.** 37 golden vectors agree
 between the Rust core and the Python reference, and `cargo test` runs them.
@@ -20,10 +117,10 @@ between the Rust core and the Python reference, and `cargo test` runs them.
 | Executor — Python reference | Green against 37 golden vectors, all 14 verdicts |
 | Golden parity Python ↔ Rust | **Verified.** 37/37 vectors agree |
 | Fetcher | Green: allowlist, scheme, port, size cap, redirects, no disk |
-| Reader / Planner | **Verified with real weights.** Qwen3-0.6B Q4_K_M returns schema-valid cited claims |
+| Reader / Planner | **Verified with real weights.** Qwen3-0.6B Q4_K_M returns schema-valid cited claims. Online mode (NVIDIA NIM) is implemented and unit-tested with an injected transport; the live call needs a key |
 | Weight provenance | Green: manifest pinning, hash verification, refuses unpinned/tampered weights |
 | Memory | Green: quarantine, corroboration ladder, database-enforced append-only audit |
-| UI | Green: loopback, token, Host check, no external assets, attestation state shown |
+| UI | Green: loopback, token, Host check, no external assets, attestation state shown; claims, audit chain, and review are live |
 | **Image attestation** | **Green: Ed25519 signature over payload, fails closed on tamper/add/delete** |
 | **bootd daemon** | **Green: refuses unattested payloads, loopback, 0600 token file** |
 | **Image build** | **Works: signed payload + verified manifest. No kernel/initramfs (operator's)** |
@@ -203,6 +300,11 @@ core/
   models.py            weight manifest pinning and hash verification
   fetcher.py           egress allowlist, in-memory only
   reader.py            text -> Claim, no tools, no keys, no network
+  remote.py            online model backend (the only new socket besides the fetcher)
+  runtime.py           one place that decides offline / online / replay
+  replay.py            deterministic reader+planner so the UI works with no model
+  notes.py             commits reach the disk, atomically, refusing to clobber
+  local_sources.py     fixture:// papers bundled with the checkout
   planner.py           intent -> Proposal, no keys, no network
   memory.py            SQLite + optional sqlite-vec, quarantine + ladder
   watcher.py           independent observation

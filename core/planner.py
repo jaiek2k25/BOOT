@@ -20,7 +20,8 @@ SYSTEM_PROMPT = (
     "Reply with one JSON object with exactly the keys: task_id, cap_id, action, "
     "path, value, reason, nonce. Copy task_id, cap_id, action and nonce from the "
     "capability you are given; do not invent them. path must be one of the "
-    "capability's allowed paths. value is the note to write. "
+    "capability's allowed paths, and must name a FILE, not a directory: "
+    "for example notes/findings.md, never notes. value is the note to write. "
     "If no single write clearly serves the intent, reply with the JSON null."
 )
 
@@ -35,6 +36,8 @@ def build_prompt(intent: str, claims: list[Claim], cap: Capability) -> str:
         f"ALLOWED_ACTIONS: {sorted(cap.allowed_actions)}",
         f"ALLOWED_PATHS: {list(cap.allowed_paths)}",
         f"MAX_VALUE_BYTES: {cap.max_value}",
+        "PATH_RULE: allowed paths are directories; append a filename to one, "
+        "e.g. notes/findings.md",
         "CLAIMS:",
     ]
     for claim in claims:

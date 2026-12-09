@@ -44,12 +44,21 @@ def test_model_facing_modules_cannot_mint_authority(module):
     assert "core.authority" not in found, f"{module} must not be able to mint capabilities"
 
 
-def test_only_the_fetcher_imports_urllib():
-    importers = []
-    for path in CORE.rglob("*.py"):
-        if "urllib" in imports_of(path) or any("urllib" in i for i in imports_of(path)):
-            importers.append(path.name)
-    assert importers == ["fetcher.py"], f"urllib imported by {importers}"
+def test_urllib_is_confined_to_the_fetcher_and_the_online_model_backend():
+    """The online backend is a deliberate, single-file exception.
+
+    Two modules may reach the network, for two different reasons:
+      fetcher.py - retrieval, gated by the egress allowlist
+      remote.py  - the model provider, only when the operator sets a key
+    Everything else, and in particular reader.py and planner.py, stays offline.
+    Adding a third entry to this list should be a conversation, not a commit.
+    """
+    importers = sorted(
+        path.name
+        for path in CORE.rglob("*.py")
+        if any("urllib" in i for i in imports_of(path))
+    )
+    assert importers == ["fetcher.py", "remote.py"], f"urllib imported by {importers}"
 
 
 def test_no_bare_except_pass_anywhere():

@@ -61,37 +61,21 @@ def check_attestation(payload_root: Path, public_key_path: Path) -> tuple[bool, 
 
 
 def select_backends(models_dir: Path | None = None):
-    """Pick the model backend honestly: real weights if pinned and loadable,
-    otherwise the scripted one, and say which on the way out.
+    """Pick the model backend honestly and say which one on the way out.
 
-    There is no silent fallback to the real model when weights are missing, and
-    no silent fallback to scripted when weights are present but fail to load -
-    a broken weight is an error the operator must see, not something to route
-    around.
+    Delegates to core.runtime so the daemon and the CLI cannot disagree about
+    which brain is running. There is no silent fallback: a broken weight or a
+    key that is set but unusable is an error the operator sees, not something
+    to route around.
     """
-    from core.backends import LlamaCppBackend, ModelError, ScriptedBackend
-    from core.models import ManifestError, WeightIntegrityError, find_weights
+    from core.runtime import select_backends as resolve
 
-    models_dir = models_dir or Path("models")
-    weights = find_weights(models_dir)
-    if not weights:
-        log.warning("no weights in %s: serving with the scripted backend", models_dir)
-        return ScriptedBackend({}), ScriptedBackend({}), "scripted"
-
-    # Exactly one weight is expected for V1. More than one is ambiguous, not a
-    # menu: picking one silently is how the wrong model ships.
-    if len(weights) > 1:
-        log.error("multiple weights found in %s: %s", models_dir, [p.name for p in weights])
-        raise SystemExit(EXIT_CONFIG)
-
-    try:
-        backend = LlamaCppBackend(str(weights[0]))
-    except (ModelError, WeightIntegrityError, ManifestError) as exc:
-        log.error("refusing to start with an unusable weight: %s", exc)
-        raise SystemExit(EXIT_CONFIG) from exc
-
-    log.info("model backend: llama.cpp (%s)", weights[0].name)
-    return backend, backend, "llamacpp"
+    selection = resolve(models_dir or Path("models"), mode="auto")
+    if selection.kind == "scripted":
+        log.warning("serving with the scripted backend: %s", selection.note)
+    else:
+        log.info("model backend: %s", selection.note)
+    return selection.reader, selection.planner, selection.kind
 
 
 def build_state(
