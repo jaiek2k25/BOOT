@@ -136,3 +136,51 @@ def test_rust_and_python_verdict_strings_agree():
     for name, value in vars(executor_ref).items():
         if name.startswith("E_") or name == "OK":
             assert f'pub const {name}: &str = "{value}"' in rust, f"{name} differs in lib.rs"
+
+
+def test_rust_core_compiles_and_matches_goldens():
+    """The Rust half of the parity claim, run for real when a toolchain exists.
+
+    This test previously had no way to run: the build environment had no rustup
+    and no crates.io. scripts/install_rust_toolchain.sh now assembles one from
+    npm, so the check is reachable. It skips (visibly) only when there is no
+    compiler at all - it never reports success without running cargo.
+    """
+    import os
+    import shutil
+    import subprocess
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import check_rust_parity
+
+    cargo, source = check_rust_parity.find_cargo()
+    if not cargo:
+        pytest.skip("no rust toolchain; run scripts/install_rust_toolchain.sh")
+
+    env = dict(os.environ)
+    env["PATH"] = f"{Path(cargo).parent}{os.pathsep}{env.get('PATH', '')}"
+    lib_dir = Path(cargo).parent.parent / "lib"
+    if lib_dir.is_dir():
+        env["LD_LIBRARY_PATH"] = f"{lib_dir}{os.pathsep}{env.get('LD_LIBRARY_PATH', '')}"
+
+    result = subprocess.run(
+        [cargo, "test", "--manifest-path", str(ROOT / "executor" / "Cargo.toml"), "--test", "golden"],
+        capture_output=True,
+        text=True,
+        cwd=str(ROOT / "executor"),
+        env=env,
+        timeout=900,
+    )
+    # cargo reports test results on stderr, not stdout. Reading only stdout
+    # makes every assertion below trivially true and the test vacuous - which is
+    # exactly what happened before this line was written.
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, f"cargo test failed:\n{output}"
+
+    # Assert on the count, not just the absence of a failure string.
+    assert "test result: ok. 2 passed" in output, f"expected 2 golden tests to run:\n{output}"
+    assert "0 failed" in output, output
+    assert "golden_vectors_match_rust_verifier ... ok" in output, output
+    assert "warning:" not in output, f"the security core must compile warning-free:\n{output}"
+    assert source, "toolchain provenance must be recorded"

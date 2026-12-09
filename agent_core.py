@@ -256,8 +256,9 @@ def run_all(as_json: bool = False) -> int:
         passed = sum(r.passed for r in results)
         print(f"  {passed}/4 scenarios green")
         if BACKEND == "python-reference":
-            print("  note: executor is the Python reference; build the Rust core with")
-            print("        maturin for the V1 gate.")
+            print("  note: executor running the Python reference. The Rust core is")
+            print("        verified separately: cargo test --manifest-path executor/Cargo.toml")
+            print("        (or make verify, which runs both).")
 
     return 0 if all(r.passed for r in results) else 1
 

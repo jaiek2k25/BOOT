@@ -8,14 +8,17 @@ instruction. Models propose. The executor commits.
 
 ## Status
 
-`189 passed, 1 skipped`
+`191 passed, 1 skipped`
+
+**Both halves of the executor are now verified.** 37 golden vectors agree
+between the Rust core and the Python reference, and `cargo test` runs them.
 
 | Area | State |
 | :--- | :--- |
 | Contracts (`schemas.py`) | Frozen, tested |
-| Executor — Rust (`executor/src/lib.rs`) | **Written, never compiled.** No toolchain, no route to one |
+| Executor — Rust (`executor/src/lib.rs`) | **Verified.** `cargo test` 12/12, zero warnings, debug + release |
 | Executor — Python reference | Green against 37 golden vectors, all 14 verdicts |
-| Golden parity Python ↔ Rust | Harness complete; **Rust half has never run** — see below |
+| Golden parity Python ↔ Rust | **Verified.** 37/37 vectors agree |
 | Fetcher | Green: allowlist, scheme, port, size cap, redirects, no disk |
 | Reader / Planner | Green. llama.cpp path exercised against an injected loader; **real inference never run** (no weights) |
 | Weight provenance | Green: manifest pinning, hash verification, refuses unpinned/tampered weights |
@@ -26,20 +29,33 @@ instruction. Models propose. The executor commits.
 | **Image build** | **Works: signed payload + verified manifest. No kernel/initramfs (operator's)** |
 | Pack (battery-materials) | 25 glossary terms, 4 source tiers, 15 domain evals |
 
-### The one thing still unverified
+### How the Rust half got verified
 
-**The Rust executor has never been compiled.** This environment has no `cargo`,
-and `static.rust-lang.org` and `crates.io` are both unreachable, so it cannot be
-installed. The Rust core, its unit tests, and its golden-vector replay harness are
-all written and committed; the moment you have Rust:
+This environment has no rustup, and `static.rust-lang.org` and `crates.io` are
+both unreachable. npm *is* reachable, and the `@rustbin` project publishes the
+upstream toolchain components as npm tarballs. `scripts/install_rust_toolchain.sh`
+assembles rustc, cargo and the standard library from those:
 
 ```bash
-python scripts/check_rust_parity.py     # exits 1 right now, by design
-cd executor && cargo test               # replays all 37 golden cases through Rust
+./scripts/install_rust_toolchain.sh          # -> /tmp/rust
+export PATH=/tmp/rust/bin:$PATH
+make verify                                  # both halves, one exit code
 ```
 
-`check_rust_parity.py` exists so CI cannot mistake *not run* for *passed*. It
-reports the Python half honestly (VERIFIED) and the Rust half as NOT VERIFIED.
+Result: `cargo test` 12/12, **zero warnings**, clean in debug and release. All 37
+golden vectors agree between Rust and Python.
+
+I checked this harness can actually fail: inserting a one-character off-by-one in
+the expiry comparison (`>=` to `>`) makes it fail immediately with
+`expired-at-boundary: rust=OK expected=E_EXPIRED`. A test that cannot fail is
+worse than no test.
+
+`scripts/check_rust_parity.py` still exits non-zero whenever the Rust half has
+not run, so CI cannot mistake *not run* for *passed*.
+
+**Still unbuilt: the PyO3 binding.** It needs `pyo3` from crates.io, which is
+unreachable. The executor core is deliberately dependency-free, which is why it
+could be verified here and the binding could not.
 
 ---
 
@@ -155,7 +171,7 @@ executor/
   tests/golden.rs      replays the golden vectors through Rust
 packs/battery-materials/
 policies/tools.yaml    least-authority tool grants
-tests/                 189 tests including the four scenarios
+tests/                 191 tests including the four scenarios
 tests/golden/          37 verification cases pinning Python == Rust
 scripts/               gen_golden, ingest_pack, sign_image, boot_verify,
                        S00verify, build_image, pin_weights, check_rust_parity,
@@ -178,7 +194,9 @@ mints, only `harness.py` commits, only `fetcher.py` imports `urllib`, and
 
 **Blocking V1:**
 
-1. **Rust executor never compiled.** Run `cargo test` on a machine with Rust.
+1. **PyO3 binding never compiled.** Needs `pyo3` from crates.io. The executor
+   core itself is verified; only the marshalling layer that exposes it to Python
+   is unbuilt.
 2. **No real inference.** No GGUF is present. The llama.cpp plumbing is tested
    against an injected loader; `LlamaCppBackend` will verify and load a pinned
    weight, but has never produced a token. Drop a GGUF in `models/`, run
