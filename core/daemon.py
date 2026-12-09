@@ -16,12 +16,9 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import secrets
 import signal
-import socket
 import sys
-import time
 from pathlib import Path
 
 log = logging.getLogger("bootd")
@@ -34,20 +31,21 @@ EXIT_CONFIG = 11
 
 
 def _ephemeral_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind((LOOPBACK, 0))
-        return probe.getsockname()[1]
+    """Ask the OS for an unused loopback port."""
+    from core.ui.app import free_port
+
+    return free_port(LOOPBACK)
 
 
 def write_endpoint(path: Path, port: int, token: str) -> None:
-    """Write host/port/token for the local helper. Mode 0600, always."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Write via a temp file in the same directory, then rename, so a reader never
-    # sees a half-written token.
-    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
-    tmp.write_text(f"{LOOPBACK}\n{port}\n{token}\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    """Write host/port/token for the local helper. Mode 0600, always.
+
+    Thin alias for the shared writer in core.endpoint, kept because tests and
+    callers reference this name.
+    """
+    from core import endpoint as endpoint_file
+
+    endpoint_file.write(path, port, token, host=LOOPBACK)
 
 
 def check_attestation(payload_root: Path, public_key_path: Path) -> tuple[bool, str]:
@@ -185,11 +183,11 @@ def serve(
     try:
         server.run()
     finally:
-        try:
-            endpoint_path.unlink()
-        except FileNotFoundError:
-            # Already removed, or never written. Expected on a clean shutdown
-            # path; recorded rather than swallowed.
+        from core import endpoint as endpoint_file
+
+        if endpoint_file.remove(endpoint_path):
+            log.info("removed endpoint file %s", endpoint_path)
+        else:
             log.info("endpoint file %s already absent at shutdown", endpoint_path)
     return EXIT_OK
 

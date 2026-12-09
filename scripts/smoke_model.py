@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -46,7 +45,7 @@ def find_model(explicit: Path | None) -> Path:
         if not explicit.is_file():
             raise SystemExit(f"model not found: {explicit}")
         return explicit
-    from core.models import WeightIntegrityError, verify_weights
+    from core.models import verify_weights
 
     try:
         verified = verify_weights(ROOT / "models")
@@ -171,9 +170,10 @@ def main(argv: list[str] | None = None) -> int:
     backend = args.backend
     if backend == "auto":
         try:
-            import llama_cpp  # type: ignore  # noqa: F401
+            import llama_cpp  # type: ignore
 
-            backend = "python"
+            # The import is the probe; its presence selects the backend.
+            backend = "python" if llama_cpp is not None else "node"
         except ImportError:
             backend = "node"
 

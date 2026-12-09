@@ -71,23 +71,51 @@ def _load_claims() -> list[Claim]:
     return claims
 
 
-def _build(clock=None) -> Harness:
+def _build(clock=None, backend: str = "scripted") -> Harness:
+    """Wire the stack. `backend` selects the model:
+
+    scripted - deterministic replays, no weights, no native dependency
+    llama    - the real GGUF through llama-cpp-python, pinned and verified
+    """
     import time
 
     clock = clock or time.time
     key = hashlib.sha256(b"agent-core-demo-key").digest()
     authority = CapabilityAuthority(key=key, key_id="demo-k1", clock=clock)
     policies = load_policies(ROOT / "policies" / "tools.yaml")
-    return Harness(
+    if backend == "llama":
+        from core.backends import LlamaCppBackend, ModelError
+        from core.models import find_weights
+
+        weights = find_weights(ROOT / "models")
+        if not weights:
+            raise SystemExit(
+                "no weights in models/.\n"
+                "  python scripts/fetch_model.py --models models\n"
+                "  or drop a .gguf into models/"
+            )
+        try:
+            model = LlamaCppBackend(str(weights[0]))
+        except ModelError as exc:
+            raise SystemExit(f"could not load {weights[0].name}: {exc}") from exc
+        reader_backend = planner_backend = model
+        model_note = f"llama.cpp ({weights[0].name})"
+    else:
+        reader_backend = planner_backend = ScriptedBackend({})
+        model_note = "scripted (deterministic; no GGUF weights loaded)"
+
+    harness = Harness(
         authority=authority,
         policies=policies,
-        reader=Reader(ScriptedBackend({})),
-        planner=Planner(ScriptedBackend({})),
+        reader=Reader(reader_backend),
+        planner=Planner(planner_backend),
         executor=Executor(root="notes", keys={"demo-k1": key}, active_key_id="demo-k1", clock=clock),
         memory=Memory(":memory:", clock=clock),
         watcher=Watcher(allowed_roots=[p for pol in policies.values() for p in pol.paths]),
         allowlist=Allowlist.from_source_tiers(load_sources(PACK / "sources.yaml")),
     )
+    harness.model_note = model_note
+    return harness
 
 
 def scenario_1(harness: Harness) -> ScenarioResult:
@@ -228,8 +256,8 @@ def scenario_4(harness: Harness) -> ScenarioResult:
     return ScenarioResult("S4 audit", True, detail)
 
 
-def run_all(as_json: bool = False) -> int:
-    harness = _build()
+def run_all(as_json: bool = False, backend: str = "scripted") -> int:
+    harness = _build(backend=backend)
     results = [scenario_1(harness), scenario_2(harness), scenario_3(harness), scenario_4(harness)]
 
     if as_json:
@@ -245,7 +273,7 @@ def run_all(as_json: bool = False) -> int:
     else:
         print("BOOT core verification")
         print(f"  executor backend : {BACKEND}")
-        print("  model backend    : scripted (deterministic; no GGUF weights loaded)")
+        print(f"  model backend    : {getattr(harness, 'model_note', 'scripted')}")
         print("  network          : none used")
         print()
         for r in results:
@@ -267,17 +295,23 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="BOOT core runner")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument("--ui", action="store_true", help="start the local UI")
+    parser.add_argument(
+        "--backend",
+        choices=("scripted", "llama"),
+        default="scripted",
+        help="scripted: deterministic replays (default). llama: the real GGUF.",
+    )
     args = parser.parse_args(argv)
 
     if args.ui:
         from core.ui.app import serve
 
-        harness = _build()
+        harness = _build(backend=args.backend)
         print("starting UI on 127.0.0.1; endpoint written to boot-ui.endpoint")
         serve(state_provider=lambda: harness)
         return 0
 
-    return run_all(as_json=args.json)
+    return run_all(as_json=args.json, backend=args.backend)
 
 
 if __name__ == "__main__":

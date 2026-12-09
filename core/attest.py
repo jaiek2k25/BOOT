@@ -1,6 +1,6 @@
 """Image attestation: sign the payload, verify at boot, fail closed.
 
-This is what `/etc/init.d/S00verify` was a TODO for. Two separate concerns, kept
+This is what `scripts/S00verify` runs at boot. Two separate concerns, kept
 separate on purpose:
 
   * CAPABILITY integrity (schemas + executor): an HMAC over a grant, per task.
@@ -23,7 +23,6 @@ The signature is detached, over the exact bytes of the manifest file.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 

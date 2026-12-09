@@ -16,7 +16,6 @@ from __future__ import annotations
 import hmac
 import html
 import secrets
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
@@ -121,6 +120,15 @@ def _rows(rows: list[dict], columns: list[str], cls=None) -> str:
     return f"<table><tr>{head}</tr>{''.join(body)}</table>"
 
 
+def free_port(host: str = LOOPBACK_BIND) -> int:
+    """Ask the OS for an unused port on loopback."""
+    from socket import AF_INET, SOCK_STREAM, socket
+
+    with socket(AF_INET, SOCK_STREAM) as probe:
+        probe.bind((host, 0))
+        return probe.getsockname()[1]
+
+
 def create_app(*, token: str, state_provider, attested: bool | None = None) -> FastAPI:
     """Build the app. `state_provider` returns the live Harness, late-bound so
     the UI never owns the keys or the model."""
@@ -212,35 +220,36 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
     return app
 
 
-def _write_endpoint(port: int, token: str, path: Path) -> None:
-    path.write_text(f"{LOOPBACK_BIND}\n{port}\n{token}\n", encoding="utf-8")
-    path.chmod(0o600)
-
-
 def serve(state_provider=None, port_file: str = "boot-ui.endpoint") -> int:
-    """Start the UI on a random loopback port. Returns the port."""
+    """Start the UI on a random loopback port. Returns the port.
+
+    Development entry point. The appliance uses core.daemon, which adds
+    attestation; the endpoint file is written by the shared, atomic writer so the
+    two paths cannot drift.
+    """
     import uvicorn
-    from socket import AF_INET, SOCK_STREAM, socket
+
+    from core import endpoint as endpoint_file
 
     if state_provider is None:
-        from core.harness import build_harness
         from core.backends import ScriptedBackend
+        from core.harness import build_harness
 
         harness = build_harness(
             memory_path="boot-memory.db",
             reader_backend=ScriptedBackend({}),
             planner_backend=ScriptedBackend({}),
         )
-        state_provider = lambda: harness
+        state_provider = lambda: harness  # noqa: E731
 
-    with socket(AF_INET, SOCK_STREAM) as probe:
-        probe.bind((LOOPBACK_BIND, 0))
-        port = probe.getsockname()[1]
-
+    port = free_port()
     token = secrets.token_urlsafe(32)
-    _write_endpoint(port, token, Path(port_file))
+    endpoint_file.write(port_file, port, token)
     app = create_app(token=token, state_provider=state_provider)
-    uvicorn.run(app, host=LOOPBACK_BIND, port=port, log_level="warning")
+    try:
+        uvicorn.run(app, host=LOOPBACK_BIND, port=port, log_level="warning")
+    finally:
+        endpoint_file.remove(port_file)
     return port
 
 

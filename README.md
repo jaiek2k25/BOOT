@@ -107,14 +107,16 @@ python3 -m venv .venv
 .venv/bin/pip install fastapi uvicorn python-multipart pyyaml httpx pytest cryptography
 
 .venv/bin/python agent_core.py                    # four scenarios, 4/4
-.venv/bin/python -m pytest                        # 189 tests
+.venv/bin/python agent_core.py --backend llama    # same four, real GGUF
+.venv/bin/python -m pytest                        # 209 tests, 1 skipped
 
 ./scripts/build_image.sh --keys-dir build/keys    # signed payload
 .venv/bin/python scripts/boot_verify.py --root build/payload --public-key build/boot.pub
 ```
 
-`agent_core.py` labels its own backend on every run (`scripted`,
-`python-reference`). It never pretends a replay is a model.
+`agent_core.py` labels its own backend on every run: `model backend: scripted`
+or `model backend: llama.cpp (<file>)`. It never pretends a replay is a model.
+The executor line is separate (`python-reference` vs the compiled Rust core).
 
 ### Run the daemon
 

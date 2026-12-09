@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Sequence
 
 from schemas import Capability, Claim, CommitResult, Proposal
@@ -187,13 +188,12 @@ def build_harness(
     """Wire the whole stack. Keys are generated here and never leave this scope
     except into the Executor."""
     import os
-    from pathlib import Path as _Path
 
     from core.authority import load_policies
 
     key = key or os.urandom(32)
     authority = CapabilityAuthority(key=key, key_id=key_id, clock=clock)
-    policies = load_policies(_Path(__file__).resolve().parent.parent / "policies" / "tools.yaml")
+    policies = load_policies(Path(__file__).resolve().parent.parent / "policies" / "tools.yaml")
     executor = Executor(root=data_root, keys={key_id: key}, active_key_id=key_id, clock=clock)
     memory = Memory(memory_path, clock=clock)
     watcher = Watcher(allowed_roots=[p for pol in policies.values() for p in pol.paths])

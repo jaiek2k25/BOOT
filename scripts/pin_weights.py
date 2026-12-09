@@ -60,7 +60,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"replacing {len(old)} existing entr{'y' if len(old) == 1 else 'ies'}")
         for name, digest in old.items():
             if name in {p.name for p in weights}:
-                new = [p for p in weights if p.name == name][0]
                 print(f"  {name}: rehashed from the file on disk (was {digest[:16]}...)")
 
     manifest.write_text(text, encoding="utf-8")

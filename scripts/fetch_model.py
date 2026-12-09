@@ -214,7 +214,7 @@ def verify_only(models_dir: Path, parts: list[Part]) -> int:
     return 0
 
 
-def write_manifest(models_dir: Path, filename: str, num_parts: int) -> None:
+def write_manifest(models_dir: Path, filename: str) -> None:
     """Pin the assembled file by hash, then let the loader verify it."""
     from core.models import WeightEntry, render_manifest, sha256_file
 
@@ -235,7 +235,6 @@ def write_manifest(models_dir: Path, filename: str, num_parts: int) -> None:
     manifest.write_text(render_manifest([entry, *existing]), encoding="utf-8")
     print(f"  pinned {filename} in {manifest.relative_to(ROOT) if manifest.is_relative_to(ROOT) else manifest}")
     print(f"  sha256 {entry.sha256}")
-    del num_parts
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -274,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         digest = hashlib.sha256(data).hexdigest()
         print(f"  wrote {target} ({len(data)} bytes)")
         print(f"  assembled sha256: {digest}")
-        write_manifest(args.models, filename, len(parts))
+        write_manifest(args.models, filename)
     except FetchError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

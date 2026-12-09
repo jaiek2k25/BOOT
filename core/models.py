@@ -15,7 +15,6 @@ but no parameter count silently parsed the quant as the parameter count.
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -174,9 +173,10 @@ def check_env_for_llama(model_path: str | Path) -> dict[str, object]:
         "reason": "",
     }
     try:
-        import llama_cpp  # type: ignore  # noqa: F401
+        import llama_cpp  # type: ignore
 
-        report["llama_cpp_installed"] = True
+        # Importing is the probe; the module handle itself is not needed.
+        report["llama_cpp_installed"] = llama_cpp is not None
     except ImportError as exc:
         report["reason"] = f"llama-cpp-python not installed: {exc}"
     except OSError as exc:  # native library load failure
