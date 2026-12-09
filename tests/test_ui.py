@@ -312,3 +312,29 @@ def test_a_promoted_claim_is_shown_as_promoted_not_deleted(tmp_path):
     assert "Promoted out of quarantine" in after
     # The promoted claim is still on the page, now at tier B.
     assert "91.2% of initial capacity after 1200 cycles" in after
+
+
+def test_the_page_scripts_survive_template_formatting(client):
+    """The page is a str.format template, so a JS block with bare braces breaks.
+
+    A `{` in the spinner script was read as a format field and the page raised
+    KeyError at render time - caught by three existing tests, which is the only
+    reason it was not shipped.
+    """
+    import json
+
+    http, token = client
+    html = http.get(f"/?token={token}").text
+
+    # The script must reach the browser intact, with single braces again.
+    assert "<script>" in html
+    assert 'document.getElementById("working")' in html
+    assert "Reading the paper and extracting claims" in html
+    # And it must be real script text, not a half-substituted format string.
+    assert "{WORKING[" not in html
+    assert "{{" not in html.split("<script>")[1].split("</script>")[0]
+
+    # Every form the script is meant to label is still a POST form.
+    for action in ("/ingest", "/task", "/review"):
+        assert f'action="{action}' in html
+    json.dumps(html)  # the page is encodable; no lone surrogate crept in

@@ -125,6 +125,14 @@ PAGE = """<!DOCTYPE html>
   .row > div {{ flex: 1 1 18rem; }}
   code {{ font-size: .8rem; }}
   footer {{ margin-top: 2.5rem; font-size: .75rem; opacity: .7; }}
+  /* A read or a proposal takes 20-40 s on CPU with the real model. Without
+     this the page simply sits there and looks hung. */
+  [aria-busy="true"] {{ opacity: .55; pointer-events: none; }}
+  form button:disabled {{ cursor: progress; }}
+  #working {{ position: fixed; right: 1rem; bottom: 1rem; background: #111; color: #fff;
+             padding: .6rem 1rem; border-radius: 4px; font-size: .8rem;
+             display: none; box-shadow: 0 2px 12px #0006; }}
+  #working.on {{ display: block; }}
 </style>
 </head>
 <body>
@@ -141,6 +149,8 @@ PAGE = """<!DOCTYPE html>
   Audit chain: <span class="{chain_class}">{chain_text}</span> &middot;
   Image: <span class="{attest_class}">{attest_text}</span>
 </p>
+
+<div id="working" role="status" aria-live="polite"></div>
 
 <div class="row">
   <div>
@@ -190,6 +200,28 @@ PAGE = """<!DOCTYPE html>
   {claims}
   {promoted}
 </fieldset>
+
+<script>
+// Say what is happening, and say it once. A model call is the only slow thing
+// here; the executor is instant, so the wording differs by form.
+const WORKING = {{
+  "/ingest": "Reading the paper and extracting claims\u2026",
+  "/task": "Model is proposing; the executor will decide\u2026",
+  "/review": "Promoting corroborated claims\u2026",
+}};
+const badge = document.getElementById("working");
+for (const form of document.querySelectorAll("form[method=post]")) {{
+  form.addEventListener("submit", () => {{
+    const action = form.getAttribute("action") || "";
+    const key = Object.keys(WORKING).find((k) => action.startsWith(k));
+    badge.textContent = key ? WORKING[key] : "Working\u2026";
+    badge.classList.add("on");
+    form.setAttribute("aria-busy", "true");
+    const button = form.querySelector("button");
+    if (button) {{ button.disabled = true; button.dataset.was = button.textContent; button.textContent = "working\u2026"; }}
+  }});
+}}
+</script>
 
 <fieldset>
   <legend>Recent decisions (last 10)</legend>
