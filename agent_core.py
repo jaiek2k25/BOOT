@@ -335,7 +335,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"online backend reachable: {probe.model}")
 
-    if args.backend == "offline" and not (ROOT / "models").glob("*.gguf"):
+    # any(), not not: Path.glob returns a generator, and a generator is always
+    # truthy, so `not glob(...)` was False even on an empty models/ directory.
+    # `--backend offline` then fell through to run_all(), which quietly used the
+    # scripted backend and exited 0. A clean clone with no weights - the exact
+    # situation this branch exists for - reported a green run with no model.
+    if args.backend == "offline" and not any((ROOT / "models").glob("*.gguf")):
         print(
             "no weights in models/.\n"
             "  python scripts/fetch_model.py --models models\n"

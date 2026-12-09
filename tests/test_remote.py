@@ -333,3 +333,30 @@ def test_offline_with_the_real_tree_and_no_gguf_is_never_a_silent_pass(monkeypat
         assert code == 1
         assert "no weights" in captured.err
         assert "fetch_model.py" in captured.err
+
+
+def test_offline_mode_exits_non_zero_when_models_holds_no_gguf(tmp_path, monkeypatch, capsys):
+    """The bug a clean clone exposed.
+
+    `not (ROOT / "models").glob("*.gguf")` is False even when models/ is empty,
+    because a generator is always truthy. So --backend offline fell through to
+    the scripted backend and exited 0 - a green run with no model at all, in
+    the one situation the no-weights path exists for.
+
+    The real tree is replaced with an empty directory so this asserts the
+    behaviour rather than whatever happens to be on the developer's disk.
+    """
+    import agent_core
+
+    monkeypatch.setattr(agent_core, "ROOT", tmp_path)
+    (tmp_path / "models").mkdir()
+
+    def must_not_run(**_kwargs):
+        raise AssertionError("offline mode ran the scenarios with no weights")
+
+    monkeypatch.setattr(agent_core, "run_all", must_not_run)
+
+    assert agent_core.main(["--backend", "offline"]) == 1
+    err = capsys.readouterr().err
+    assert "no weights" in err
+    assert "fetch_model.py" in err
