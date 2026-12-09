@@ -188,6 +188,7 @@ PAGE = """<!DOCTYPE html>
     <span class="muted">{promote_hint}</span>
   </form>
   {claims}
+  {promoted}
 </fieldset>
 
 <fieldset>
@@ -299,6 +300,10 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
         ][:10]
 
         queue = harness.memory.review_queue()
+        # Quarantine only. A promoted claim leaves this view, and before this the
+        # row simply vanished when an operator pressed Promote - which reads as
+        # data loss rather than progress. Show the whole ladder so a promotion is
+        # visibly a move, not a disappearance.
         claim_rows = [
             {
                 "id": c["id"],
@@ -311,6 +316,17 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
             }
             for c in queue
         ]
+        promoted_rows = [
+            {
+                "id": sc.id,
+                "tier": sc.claim.tier,
+                "source": sc.claim.citation,
+                "claim": sc.claim.text,
+            }
+            for tier in ("A", "B")
+            for sc in harness.memory.tier(tier)
+        ]
+        promoted_rows.reverse()
 
         chain_ok = harness.memory.audit_chain_ok()
         if attested is True:
@@ -348,6 +364,12 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
             ),
             claim_count=len(queue),
             claims=_rows(claim_rows, ["id", "tier", "confidence", "claim", "source", "corroborators", "status"]),
+            promoted=(
+                "<h3 class=\"muted\">Promoted out of quarantine</h3>"
+                + _rows(promoted_rows, ["id", "tier", "claim", "source"], cls=lambda r: "ok")
+                if promoted_rows
+                else ""
+            ),
             proposals=_rows(proposals_rows, ["status", "path", "reason"], cls=verdict_class),
             audit=_rows(harness.memory.audit_rows(limit=40), ["ts", "status", "path", "reason", "seq_hash"]),
         )

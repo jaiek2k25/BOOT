@@ -275,3 +275,40 @@ def test_review_endpoint_requires_the_token(harness):
 
     c = TestClient(create_app(token="t", state_provider=lambda: harness), base_url="http://127.0.0.1")
     assert c.post("/review?action=promote-all").status_code == 403
+
+
+def test_a_promoted_claim_is_shown_as_promoted_not_deleted(tmp_path):
+    """Pressing Promote used to make the row vanish from the only table.
+
+    The claim had moved to tier B and the panel listed quarantine only, so an
+    operator saw a row disappear and had to conclude the data was gone.
+    """
+    from fastapi.testclient import TestClient
+
+    from core.harness import build_harness
+    from core.replay import replay_pair
+    from core.runtime import default_allowlist
+
+    reader, planner = replay_pair()
+    harness = build_harness(
+        memory_path=":memory:",
+        reader_backend=reader,
+        planner_backend=planner,
+        allowlist=default_allowlist(),
+        data_root=str(tmp_path),
+        key=b"k" * 32,
+        clock=lambda: 1_700_000_000,
+    )
+    for name in ("lfp-fast-charge", "independent-reproduction", "multilab-round-robin"):
+        harness.ingest(f"fixture://{name}")
+    c = TestClient(create_app(token="t", state_provider=lambda: harness), base_url="http://127.0.0.1")
+
+    before = c.get("/?token=t").text
+    assert "Promoted out of quarantine" not in before
+
+    assert c.post("/review?token=t&action=promote-all").json()["promoted"]
+
+    after = c.get("/?token=t").text
+    assert "Promoted out of quarantine" in after
+    # The promoted claim is still on the page, now at tier B.
+    assert "91.2% of initial capacity after 1200 cycles" in after

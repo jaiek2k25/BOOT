@@ -188,7 +188,11 @@ class Memory:
         row = self._conn.execute("SELECT * FROM claims WHERE id=?", (claim_id,)).fetchone()
         if row is None:
             raise MemoryError(f"no claim {claim_id}")
-        eligible = TIERS[: TIERS.index(row["tier"]) + 1]  # same tier and better
+        # TIERS is ordered best-first (A, B, C). "Same tier or higher" is
+        # therefore everything up to and including this claim's own index: a C
+        # claim can be corroborated by A, B or C peers, and an A claim only by
+        # other A claims.
+        eligible = TIERS[: TIERS.index(row["tier"]) + 1]
         placeholders = ",".join("?" for _ in eligible)
         hits = []
         for other in self._conn.execute(
