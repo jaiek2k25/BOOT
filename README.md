@@ -197,6 +197,38 @@ ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a  Qwen3-0.6B-Q4_
 If your download's hash differs, it is a different file. That is the check
 working, not a bug — do not edit the manifest to make it pass.
 
+**Option C — a larger model: Qwen3-1.7B.** The bundled 0.6B is what fits in a
+clone. A 1.7B is noticeably better at following instructions, and needs about
+1.1 GB (Q4_K_M) or 1.8 GB (Q8_0) of disk and roughly 2-3 GB of RAM.
+
+```bash
+python scripts/fetch_gguf.py --list                 # what is fetchable
+python scripts/fetch_gguf.py --model qwen3-1.7b-q4  # ~1.1 GB, Q4_K_M
+python scripts/smoke_model.py                       # load it, run a real read
+```
+
+This downloads from HuggingFace, so it needs ordinary network access — the same
+access the 0.6B fetcher was written to avoid needing.
+
+**Read what it says about the hash.** Without `--expect-sha256` the script
+records the SHA-256 of the file it just downloaded and labels the manifest entry
+`RECORDED`. That is a fingerprint for detecting later change, **not** evidence
+that HuggingFace served the right model — a hash computed from the download
+agrees with itself by construction. To get a real check, supply a hash you got
+from somewhere else:
+
+```bash
+python scripts/fetch_gguf.py --model qwen3-1.7b-q4 --expect-sha256 <64 hex>
+```
+
+No 1.7B hash is pinned in this repo, because none could be obtained and
+independently checked where it was built. Two published catalogs disagree about
+the file's size, so shipping either number would have been a guess dressed up as
+a pin. Recorded is recorded, and it says so.
+
+Only one `.gguf` may sit in `models/` at a time; the loader refuses to pick
+between them, because picking silently is how the wrong model ships.
+
 Requires `pip install llama-cpp-python` (a large source build; give it 10-20 min,
 or use a prebuilt wheel).
 

@@ -70,10 +70,10 @@ the online path is confined to one file so you can see exactly what it sends.
 
 | Choice | What it costs you |
 |---|---|
-| A small offline model | It is weaker at prose than a large one. It sometimes needs the question broken into smaller pieces, which is why it is asked for a filename and a note rather than a whole permission object. |
+| A small offline model (0.6B) | It is weaker at prose than a large one. It sometimes needs the question broken into smaller pieces, which is why it is asked for a filename and a note rather than a whole permission object. A 1.7B can be fetched with `scripts/fetch_gguf.py`; it is better at instructions and costs about 1.1 GB and 2-3 GB of RAM. |
 | Claims, not summaries | You get sentences with citations, not a readable literature review. Writing that synthesis is still your job. |
 | Two corroborators required | Slow to fill up. One good paper alone promotes nothing; that is deliberate. |
-| Numbers must match | Papers reporting 91.2% and 91.3% are treated as a conflict, not a match. Rounding is not yet handled. |
+| Numbers must match to within half a percent | Papers reporting 91.2% and 91.3% corroborate: that is the same measurement rounded differently. 91.2% and 92% do not. The tolerance is deliberately narrow, because this rule decides when to *refuse*. |
 | The model is not trusted | It cannot promote a claim, cannot widen its own permissions, cannot write outside the directory it was given. Everything it proposes is re-checked. |
 | Online mode exists | It weakens "nothing leaves your machine". It is off unless you set a key, it is one file, the UI says so in a banner, and the key is never logged or written to disk. |
 
@@ -82,6 +82,9 @@ the online path is confined to one file so you can see exactly what it sends.
 - It does not know chemistry. It matches numbers and words; it cannot tell you
   whether a paper's method was sound.
 - It reads PDFs only after you turn them into text.
+- A 1.7B model is one download away, but this checkout bundles the 0.6B, and no
+  one has yet measured whether the 1.7B actually promotes more claims. Bigger is
+  probably better here; that is a guess, not a result.
 - It has not been used in a real lab yet. There is no measurement of how much
   time it saves, because that has not been measured.
 - The offline model has not been calibrated: it reports the same confidence for

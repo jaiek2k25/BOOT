@@ -1,7 +1,9 @@
 """Model backends for Reader and Planner.
 
 Two implementations behind one interface:
-  * LlamaCppBackend - the real thing (Qwen3-1.7B Q4 via llama-cpp-python).
+  * LlamaCppBackend - the real thing (any pinned GGUF via llama-cpp-python:
+    the bundled one is Qwen3-0.6B Q4_K_M, and scripts/fetch_gguf.py fetches a
+    larger one such as Qwen3-1.7B when the machine has network access).
   * ScriptedBackend  - deterministic, for tests and for the demo harness.
 
 Neither backend may open a socket. Both must return a string that the caller
@@ -53,9 +55,15 @@ class ScriptedBackend:
 
 
 class LlamaCppBackend:
-    """Qwen3-1.7B Q4 through llama-cpp-python, loaded from a local GGUF.
+    """A local GGUF through llama-cpp-python.
 
-    Weights are never fetched. `model_path` must exist and match models/MANIFEST.
+    Whatever file is pinned in models/MANIFEST: the checkout bundles Qwen3-0.6B
+    Q4_K_M, and a 1.7B file fetched by scripts/fetch_gguf.py is loaded the same
+    way. Nothing here assumes a parameter count - n_ctx and n_threads cover the
+    operational difference, which is memory and speed, not interface.
+
+    Weights are never fetched at load time. `model_path` must exist and match
+    models/MANIFEST.
     """
 
     name = "llamacpp"

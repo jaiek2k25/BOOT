@@ -132,6 +132,82 @@ _NEGATIVE = {"suppress", "reduc", "decreas", "prevent", "inhibit", "lower", "lim
              "degrad", "fade", "penalt", "discrepanc", "differ"}
 
 
+#: Two reported values of the same measurement corroborate when they are within
+#: this fraction of each other.
+#:
+#: A paper that says "91.2%" and a paper that says "91.3%" may both be rounding
+#: 91.25, so exact equality rejected honest corroboration. The tolerance has to
+#: be wide enough to cover that and no wider, because this is the rule that
+#: decides to *refuse* a promotion - every point of slack is a disagreement that
+#: gets waved through. Half a percent covers one-decimal rounding with room for
+#: a different instrument, and still separates 91.2% from 92%.
+TOLERANCE = 0.005
+
+
+def _disagrees_on_a_measurement(a: str, b: str) -> bool:
+    """True when both claims report the same kind of value and the values differ.
+
+    Values agree when they are within TOLERANCE, not when they are identical.
+    Requiring exact equality rejected honest corroboration: 91.2% and 91.3% are
+    the same result to one decimal place, and cycle counts of 1200 and 1180 are
+    the same test.
+
+    The zero case is special. "0% capacity fade" and "0% retention" are opposite
+    findings that print the same number, so any zero compares as equal and this
+    check says nothing - the direction check and the prose have to carry that
+    pair instead. Pretending a zero told us something would be worse.
+    """
+    for pattern in (_PERCENT, _CYCLES, _TEMPERATURE):
+        left = [float(m.group(1).replace(",", "")) for m in pattern.finditer(a or "")]
+        right = [float(m.group(1).replace(",", "")) for m in pattern.finditer(b or "")]
+        if not left or not right:
+            continue
+        if 0.0 in left and 0.0 in right:
+            # A zero says nothing on its own: "0% capacity fade" and "0%
+            # capacity retention" are opposite findings that print the same
+            # number. Fall back to the words that name the metric.
+            if _zero_metrics_differ(a, b, pattern):
+                return True
+            continue
+        for x in left:
+            for y in right:
+                if x == 0 or y == 0:
+                    continue  # no relative comparison is meaningful around zero
+                if abs(x - y) / max(abs(x), abs(y)) > TOLERANCE:
+                    return True
+    return False
+
+
+#: Words that describe the shape of the number, not what is being measured. The
+#: first one after "0%" is often "capacity" in both claims, so skipping these
+#: is what lets "capacity fade" and "capacity retention" be seen as different.
+_MEASUREMENT_WORDS = {"capacity", "cells", "cell", "cell", "percent", "cycles", "cycle"}
+
+
+def _zero_metrics_differ(a: str, b: str, pattern) -> bool:
+    """When both claims report a zero, compare the word naming what is zero.
+
+    "fade" and "retention" are the same quantity measured from opposite ends, so
+    the first content word after the number is what distinguishes them. An empty
+    side is not evidence of agreement, so it does not trigger a contradiction -
+    this only fires when both sides clearly name a different metric.
+    """
+    def metric(text: str) -> str:
+        for match in pattern.finditer(text or ""):
+            if float(match.group(1).replace(",", "")) != 0.0:
+                continue
+            rest = (text or "")[match.end():]
+            for word in _TOKEN.findall(rest.lower()):
+                if word in _STOPWORDS or word in _MEASUREMENT_WORDS:
+                    continue
+                return _stem(word)
+            return ""
+        return ""
+
+    ma, mb = metric(a), metric(b)
+    return bool(ma) and bool(mb) and ma != mb
+
+
 def _contradicts(a: str, b: str) -> bool:
     """True when two claims state a value of the same kind and disagree.
 
@@ -145,11 +221,8 @@ def _contradicts(a: str, b: str) -> bool:
     Any of these is a reason to refuse corroboration. Refusing to promote is a
     safe error; promoting two contradictory papers to tier B is not.
     """
-    for pattern in (_PERCENT, _CYCLES, _TEMPERATURE):
-        left = {m.group(1).replace(",", "") for m in pattern.finditer(a or "")}
-        right = {m.group(1).replace(",", "") for m in pattern.finditer(b or "")}
-        if left and right and not (left & right):
-            return True
+    if _disagrees_on_a_measurement(a, b):
+        return True
 
     ta = {_stem(w) for w in _TOKEN.findall((a or "").lower())}
     tb = {_stem(w) for w in _TOKEN.findall((b or "").lower())}

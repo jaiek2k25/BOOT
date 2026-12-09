@@ -232,3 +232,46 @@ def test_a_terser_restatement_still_matches():
     a = "Cells retained 91.2% of initial capacity after 1200 cycles at 2C charging."
     b = "The pooled result was 91.2% capacity retention after 1200 cycles."
     assert _overlap(a, b) >= 0.5
+
+
+def test_values_within_rounding_tolerance_corroborate():
+    """91.2% and 91.3% are the same result to one decimal place.
+
+    Exact equality rejected honest corroboration: two groups measuring the same
+    cell and rounding the last digit differently were reported as contradicting
+    each other, which is the opposite of what those two papers say.
+    """
+    from core.memory import _overlap
+
+    a = "Cells retained 91.2% of initial capacity after 1200 cycles."
+    b = "Cells retained 91.3% of initial capacity after 1200 cycles."
+    assert _overlap(a, b) >= 0.5
+
+
+def test_far_apart_values_still_contradict_even_when_the_prose_matches():
+    """The tolerance must not become a way to sneak a disagreement through."""
+    from core.memory import _overlap
+
+    base = "Cells retained {}% of initial capacity after 1200 cycles."
+    # 91.3 and 91.5 are inside one-decimal rounding; 92 onward is not.
+    for other in ("96.8", "92", "94", "99.9"):
+        assert _overlap(base.format("91.2"), base.format(other)) == 0.0, other
+
+
+def test_a_zero_is_judged_by_the_word_after_it_not_the_number():
+    """"0% capacity fade" and "0% capacity retention" print the same number.
+
+    They are opposite findings. A relative comparison around zero is
+    meaningless, so when both sides report zero the metric names have to decide.
+    """
+    from core.memory import _overlap
+
+    assert _overlap(
+        "Cells showed 0% capacity fade at 2C.",
+        "Cells showed 0% capacity retention at 2C.",
+    ) == 0.0
+    # The same metric named the same way still corroborates.
+    assert _overlap(
+        "Cells showed 0% capacity fade at 2C.",
+        "Cells showed 0% capacity fade at 2C.",
+    ) >= 0.5

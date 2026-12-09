@@ -196,7 +196,7 @@ Stated here so nobody discovers it later and feels misled.
 | :--- | :--- |
 | PyO3 binding | Not compiled (crates.io unreachable here). The Python reference is verdict-identical and both are tested against 37 golden vectors |
 | Model quality | Measured only on three fixture papers. Qwen3-0.6B returns `confidence 1.0` on everything — uncalibrated |
-| Model size | 0.6B, not the 1.7B in the plan. It cannot reliably fill a 7-field JSON object, so it is asked for 2 fields and the harness binds the rest |
+| Model size | The bundled model is 0.6B. `scripts/fetch_gguf.py --model qwen3-1.7b-q4` fetches a 1.7B on a machine with network access, and the loader is unchanged. The 0.6B cannot reliably fill a 7-field JSON object, so it is asked for 2 fields and the harness binds the rest |
 | Model latency | ~20-40 s per call on CPU. Fine for a demo, not for a lab workflow |
 | Online path | Unit-tested with an injected transport. The live NVIDIA call needs a key this environment does not have |
 | Boot | Signed payload and verified manifest, but no kernel or initramfs — that is the operator's image |
