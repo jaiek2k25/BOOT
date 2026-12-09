@@ -14,6 +14,7 @@ output.
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -83,15 +84,107 @@ def _claim_hash(claim: Claim) -> str:
     return hashlib.sha256(claim.text.strip().lower().encode("utf-8")).hexdigest()
 
 
+#: A content word. Length is not a filter here: "plate" and "LFP" matter.
+_TOKEN = re.compile(r"[a-z][a-z0-9]*")
+
+_STOPWORDS = {
+    "that", "this", "with", "from", "were", "was", "been", "have", "has", "had",
+    "their", "there", "these", "those", "which", "while", "after", "before",
+    "into", "than", "then", "also", "such", "more", "most", "less", "least",
+    "each", "both", "same", "only", "when", "where", "what", "will", "would",
+    "could", "should", "about", "over", "under", "between", "within", "very",
+}
+
+
+def _stem(word: str) -> str:
+    """Crude, deliberate suffix folding. Not a linguistics library."""
+    for suffix in ("ations", "ation", "ments", "ment", "ings", "ing", "ions", "ion",
+                   "ies", "ed", "es", "s", "ly"):
+        if len(word) - len(suffix) >= 4 and word.endswith(suffix):
+            stem = word[: -len(suffix)]
+            if suffix == "ies":
+                stem += "y"
+            return stem
+    return word
+
+
 def _tokens(text: str) -> set[str]:
-    return {t for t in "".join(c.lower() if c.isalnum() else " " for c in text).split() if len(t) > 3}
+    """Content words, stemmed, plus every number as a token.
+
+    "retained" and "retention" must be the same token: without that, a finding
+    restated in a paper's own words scored lower than an unrelated sentence.
+    """
+    lowered = (text or "").lower()
+    tokens = {_stem(w) for w in _TOKEN.findall(lowered) if w not in _STOPWORDS}
+    tokens.update("#" + n for n in _NUMBER.findall(lowered))
+    return tokens
+
+
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+_CYCLES = re.compile(r"(\d[\d,]*)\s*cycles?", re.I)
+_TEMPERATURE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:degrees?\s*celsius|°c|\bc\b)", re.I)
+
+
+#: Words that make a claim directionally negative. "suppressed plating" and
+#: "increased plating" are opposite findings that share almost all their words.
+_NEGATIVE = {"suppress", "reduc", "decreas", "prevent", "inhibit", "lower", "limit",
+             "degrad", "fade", "penalt", "discrepanc", "differ"}
+
+
+def _contradicts(a: str, b: str) -> bool:
+    """True when two claims state a value of the same kind and disagree.
+
+    Three ways two sentences can look similar while saying different things:
+
+    1. different percentages      91.2% vs 96.8%
+    2. different cycle counts     after 1200 vs after 800 cycles
+    3. different temperatures     held at 10C vs held at 25C
+    4. opposite direction         "suppressed plating" vs "increased plating"
+
+    Any of these is a reason to refuse corroboration. Refusing to promote is a
+    safe error; promoting two contradictory papers to tier B is not.
+    """
+    for pattern in (_PERCENT, _CYCLES, _TEMPERATURE):
+        left = {m.group(1).replace(",", "") for m in pattern.finditer(a or "")}
+        right = {m.group(1).replace(",", "") for m in pattern.finditer(b or "")}
+        if left and right and not (left & right):
+            return True
+
+    ta = {_stem(w) for w in _TOKEN.findall((a or "").lower())}
+    tb = {_stem(w) for w in _TOKEN.findall((b or "").lower())}
+    if ta and tb and (ta & _NEGATIVE) and (tb & _NEGATIVE) and not (ta & tb & _NEGATIVE):
+        # One says "suppressed", the other "increased": different direction.
+        return True
+    return False
 
 
 def _overlap(a: str, b: str) -> float:
+    """How strongly two claims assert the same finding, in [0, 1].
+
+    Containment-weighted Jaccard: shared content over the *shorter* claim. A
+    sentence restated more tersely by a second paper is still the same finding,
+    and plain Jaccard punished it for being shorter. A shared measurement adds
+    weight, because "91.2% after 1200 cycles" is the claim, not the prose around
+    it. `_contradicts` runs first and is absolute: no amount of shared wording
+    makes 91.2% and 96.8% corroborate each other.
+    """
+    if _contradicts(a, b):
+        return 0.0
+
     ta, tb = _tokens(a), _tokens(b)
     if not ta or not tb:
         return 0.0
-    return len(ta & tb) / len(ta | tb)
+    if ta == tb:
+        return 1.0
+
+    shared = ta & tb
+    measured = {t for t in shared if t.startswith("#") and "." in t}
+    # Two shared decimal measurements (a percentage and a cycle count) is about
+    # as strong as textual evidence gets.
+    bonus = 0.15 * len(measured)
+    score = len(shared) / min(len(ta), len(tb))
+    return min(1.0, score + bonus)
 
 
 class Memory:

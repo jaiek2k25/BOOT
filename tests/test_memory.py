@@ -150,3 +150,85 @@ def test_sqlite_vec_is_optional_and_its_absence_is_not_fatal(mem):
     assert isinstance(mem.vec_enabled, bool)
     mem.add_claim(claim("still works without an index"))
     assert len(mem.all_claims()) == 1
+
+
+# -- corroboration similarity --------------------------------------------
+
+
+def test_different_measurements_never_corroborate():
+    """The false positive this replaced, which scored a full 1.0.
+
+    "retained 91.2% ... 1200 cycles" and "retained 96.8% ... 1200 cycles" are
+    different findings, but almost every content word is shared, so plain
+    Jaccard said they matched perfectly.
+    """
+    from core.memory import _overlap
+
+    a = "Cells retained 91.2% of initial capacity after 1200 cycles at 2C charging."
+    b = "Cells retained 96.8% of initial capacity after 1200 cycles at 0.5C charging."
+    assert _overlap(a, b) < 0.5
+    assert _overlap(a, b) == 0.0
+
+    # A different cycle count is also a different finding.
+    c = "Cells retained 91.2% of initial capacity after 800 cycles at 2C charging."
+    assert _overlap(a, c) == 0.0
+
+
+def test_the_same_finding_reworded_still_corroborates():
+    """The false negative this replaced.
+
+    A model that writes "capacity retention" instead of "capacity retained" is
+    reporting the same result; the ladder must not care about the phrasing.
+    """
+    from core.memory import _overlap
+
+    a = "Cells retained 91.2% of initial capacity after 1200 cycles at 2C charging."
+    c = "The 91.2% capacity retention at 1200 cycles agrees with published values."
+    assert _overlap(a, c) >= 0.5
+
+
+def test_unrelated_claims_do_not_corroborate():
+    from core.memory import _overlap
+
+    a = "Cells retained 91.2% of initial capacity after 1200 cycles."
+    b = "Thermal management suppressed lithium plating at 10 degrees Celsius."
+    assert _overlap(a, b) < 0.3
+
+
+def test_a_contradicting_claim_cannot_be_added_as_a_corroborator(mem):
+    """End to end through the ladder, not just the similarity function."""
+    base = mem.add_claim(claim("Cells retained 91.2% of initial capacity after 1200 cycles.",
+                               "https://battery.example.org/a"))
+    mem.add_claim(claim("Cells retained 96.8% of initial capacity after 1200 cycles.",
+                        "https://www.nrel.gov/b"))
+    mem.add_claim(claim("Cells retained 94.5% of initial capacity after 1200 cycles.",
+                        "https://www.osti.gov/c"))
+    assert mem.corroborators(base) == []
+    with pytest.raises(MemoryError, match="needs 2 independent corroborators"):
+        mem.promote(base)
+
+
+def test_opposite_findings_do_not_corroborate():
+    """Same words, opposite meaning.
+
+    "Holding temperature at 10C suppressed plating" and "...at 25C increased
+    plating" shared 78% of their tokens under the old scoring.
+    """
+    from core.memory import _overlap
+
+    a = "Holding cell temperature at 10 degrees Celsius suppressed lithium plating."
+    b = "Holding cell temperature at 25 degrees Celsius increased lithium plating."
+    assert _overlap(a, b) == 0.0
+
+
+def test_a_terser_restatement_still_matches():
+    """Containment, not symmetric similarity.
+
+    A second paper summarising the same result in fewer words is corroboration;
+    plain Jaccard penalised it for being short.
+    """
+    from core.memory import _overlap
+
+    a = "Cells retained 91.2% of initial capacity after 1200 cycles at 2C charging."
+    b = "The pooled result was 91.2% capacity retention after 1200 cycles."
+    assert _overlap(a, b) >= 0.5
