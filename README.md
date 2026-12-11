@@ -6,7 +6,9 @@ instruction. Models propose. The executor commits.
 
 ---
 
-**New here? Read [PLAIN.md](PLAIN.md) first** — what it does, what it costs, and what it does not do, without jargon.
+**New here?** [PLAIN.md](PLAIN.md) for the plain-English version, then
+[WALKTHROUGH.md](WALKTHROUGH.md) to set it up step by step — every timing in it
+was measured on a clean clone.
 
 ## Try it in one command
 
