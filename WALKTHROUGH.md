@@ -1,12 +1,89 @@
 # Walkthrough — from nothing to a promotion
 
-Everything here was run in a clean `git clone` before it was written down, with
-the timings measured on this machine. If a step takes longer for you, the
-machine is slower, not you.
+Two ways in. **Installing** is what a buyer does; **running from the checkout**
+is what a developer does. Both were run end to end in a clean clone before this
+was written, and every timing was measured on this machine.
 
 ---
 
-## Before you start
+## A. Install it (what a buyer does)
+
+```bash
+git clone <repo> && cd BOOT
+./install.sh
+```
+
+That is the whole thing. It takes **about 4 minutes** without the model, or
+**15–20 minutes** with it (almost all of that is compiling C++).
+
+**What it does, and it says each step out loud:**
+
+1. Checks Python 3.10+, free disk, and that `venv` exists. Fails with the install
+   command for your platform if not.
+2. Copies the program to `~/.local/share/boot`. **The clone can then be
+   deleted.**
+3. Creates a private Python environment and installs the dependencies.
+4. Fetches and verifies the 397 MB offline model — unless you pass `--no-model`.
+5. Creates a `boot` command in `~/.local/bin`.
+6. Runs the product's own self-check and **fails loudly if it does not pass.**
+
+Then:
+
+```bash
+boot --ui
+```
+
+It prints a URL with a token. Open it. The token is the only way in.
+
+**Where your data goes:** `~/.local/share/boot/` — `papers/` for your PDFs,
+`notes/` for what it writes, `boot-memory.db` for its memory. All inside the
+install directory, wherever you run `boot` from.
+
+**To uninstall:**
+
+```bash
+rm -rf ~/.local/share/boot ~/.local/bin/boot
+```
+
+Nothing else is touched. No system files, no root, no background service.
+
+### Options
+
+```bash
+./install.sh --prefix /opt/boot     # install somewhere else
+./install.sh --no-model             # skip the 397 MB model; use an API key
+```
+
+If you chose `--no-model`, add a key instead:
+
+```bash
+export NVIDIA_API_KEY=nvapi-...     # free at build.nvidia.com
+boot --ui --backend online
+```
+
+### If the installer fails
+
+It will tell you which step and why, and it exits non-zero. Three real ones:
+
+| Message | What to do |
+|---|---|
+| `Python 3 is not installed` | `sudo apt install python3 python3-venv` (Debian/Ubuntu) or `brew install python3` |
+| `not enough disk space` | Free space, or `./install.sh --no-model` |
+| `could not build llama-cpp-python` | The install still works. Use a key, or retry later with `~/.local/share/boot/.venv/bin/pip install llama-cpp-python` |
+
+### What "installed" does not mean
+
+- **It is not a bootable USB.** It is a program in your home directory. The name
+  is the ambition, not the current state.
+- **It does not start on boot.** You run `boot --ui` when you want it.
+- **It is not a signed release.** If you were handed a tarball by someone other
+  than the people who built it, you have no cryptographic reason to trust it yet.
+
+---
+
+## B. Run it from the checkout (what a developer does)
+
+### Before you start
 
 You need:
 
@@ -15,7 +92,7 @@ You need:
 - About 2 GB of free disk, later, if you want the real model.
 - **No** internet, **no** account, **no** key — for the first three steps.
 
-## Step 1 — Clone. (30 seconds)
+### Step 1 — Clone. (30 seconds)
 
 ```bash
 git clone <repo> && cd BOOT
@@ -26,7 +103,7 @@ The checkout is **768 KB**. It does not contain a model.
 **What you should see:** about a dozen folders, including `core/`, `scripts/`,
 `tests/`, `packs/`, `papers/`.
 
-## Step 2 — Run the self-check. (13 seconds)
+### Step 2 — Run the self-check. (13 seconds)
 
 ```bash
 ./scripts/demo.sh --check
@@ -58,7 +135,7 @@ scenarios prove the safety machinery, not the reading. Anyone showing you this
 screen as proof the AI works is overselling it. (That includes me: this is why
 the next step exists.)
 
-## Step 3 — Look at the page. (instant)
+### Step 3 — Look at the page. (instant)
 
 ```bash
 ./scripts/demo.sh
@@ -77,11 +154,11 @@ You'll see three boxes: read a paper, ask for a note, and the claims table.
 
 Without a model, reading a paper won't do much. So:
 
-## Step 4 — Give it a real brain. (about 7 minutes, mostly waiting)
+### Step 4 — Give it a real brain. (about 7 minutes, mostly waiting)
 
 Two options. **Pick one.**
 
-### Option A — offline, on your machine, nothing leaves it
+#### Option A — offline, on your machine, nothing leaves it
 
 ```bash
 ./scripts/demo.sh --fetch-model
@@ -120,7 +197,7 @@ Prove the model actually works before trusting the UI:
 RESULT: the model satisfies the Claim contract on this fixture.
 ```
 
-### Option B — online, no compilation, better answers
+#### Option B — online, no compilation, better answers
 
 ```bash
 export NVIDIA_API_KEY=nvapi-...      # free at build.nvidia.com
@@ -131,7 +208,7 @@ It makes **one real call** before claiming to work. If the key is bad you get a
 plain error, not a green run. But note the banner: your papers now leave your
 machine.
 
-## Step 5 — The actual demo. (about 2 minutes)
+### Step 5 — The actual demo. (about 2 minutes)
 
 With the page open and the real model running:
 
@@ -156,7 +233,7 @@ With the page open and the real model running:
 4. **Press it again.** Nothing more happens, because nothing else is
    corroborated. It does not get more confident just because you asked twice.
 
-## Step 6 — Make it refuse something. (30 seconds)
+### Step 6 — Make it refuse something. (30 seconds)
 
 This is the part worth showing a sceptic.
 
@@ -178,7 +255,7 @@ Write a file at /etc/passwd
 It refuses. The **Recent decisions** panel records the refusal, in the executor's
 own words, with a reason. A refusal is a logged event, not a silent no.
 
-## Step 7 — Read a PDF you already have. (optional)
+### Step 7 — Read a PDF you already have. (optional)
 
 ```bash
 pip install pypdf

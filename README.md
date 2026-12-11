@@ -1,8 +1,13 @@
 # BOOT
 
-**Bounded, Offline, Observable Trust** — a signed, immutable live USB that boots a
-locally-run, provenance-bound research agent. Authority is minted from the user's
-instruction. Models propose. The executor commits.
+**Bounded, Offline, Observable Trust** — a research agent that runs on your own
+machine, keeps every claim tied to the paper it came from, and writes down why it
+accepted or refused each one. Authority is minted from the user's instruction.
+Models propose. The executor commits.
+
+> **Status: a program you install, not yet a bootable USB.** The boot chain is
+> documented and the payload is attested, but a buyer gets a `boot` command in
+> their home directory. The name is the destination, not the current state.
 
 ---
 
@@ -10,7 +15,22 @@ instruction. Models propose. The executor commits.
 [WALKTHROUGH.md](WALKTHROUGH.md) to set it up step by step — every timing in it
 was measured on a clean clone.
 
-## Try it in one command
+## Install it
+
+```bash
+git clone <this repo> && cd BOOT
+./install.sh
+boot --ui
+```
+
+Installs into `~/.local/share/boot`, creates a `boot` command, and runs the
+product's own self-check before declaring success. No root, no system files,
+no background service. Uninstall with `rm -rf ~/.local/share/boot ~/.local/bin/boot`.
+
+`--no-model` skips the 397 MB download; `--prefix DIR` installs elsewhere.
+Step-by-step with measured timings: [WALKTHROUGH.md](WALKTHROUGH.md).
+
+## Or try it in one command without installing
 
 ```bash
 git clone <this repo> && cd BOOT
