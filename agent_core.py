@@ -78,6 +78,7 @@ def _build(clock=None, backend: str = "auto") -> Harness:
     offline  - the real GGUF through llama-cpp-python, pinned and verified
     online   - NVIDIA NIM over HTTPS; requires NVIDIA_API_KEY
     """
+    import os
     import time
 
     from core.runtime import select_backends
@@ -93,8 +94,15 @@ def _build(clock=None, backend: str = "auto") -> Harness:
         policies=policies,
         reader=Reader(selection.reader),
         planner=Planner(selection.planner),
-        executor=Executor(root="notes", keys={"demo-k1": key}, active_key_id="demo-k1", clock=clock),
-        memory=Memory(":memory:", clock=clock),
+        # ROOT, not "." and not "notes": an installed `boot` started from /tmp
+        # wrote its note to /tmp/notes/notes/findings.md. The executor already
+        # applies the grant's own directory, so a root of "notes" both moved the
+        # data outside the install and doubled the path.
+        executor=Executor(root=str(ROOT), keys={"demo-k1": key}, active_key_id="demo-k1", clock=clock),
+        memory=Memory(
+            str(os.environ.get("BOOT_DB", ROOT / "boot-memory.db")),
+            clock=clock,
+        ),
         watcher=Watcher(allowed_roots=[p for pol in policies.values() for p in pol.paths]),
         allowlist=Allowlist.from_source_tiers(load_sources(PACK / "sources.yaml")),
     )
