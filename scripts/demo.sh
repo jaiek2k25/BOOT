@@ -64,9 +64,29 @@ if [ "$FETCH_MODEL" -eq 1 ]; then
   if compgen -G "models/*.gguf" >/dev/null; then
     note "weights already present; skipping the download"
   else
+    # Install the runtime FIRST. Fetching 397 MB and only then discovering that
+    # llama-cpp-python is missing is the worst possible order for a first-time
+    # user, and it was the order this script used.
+    if ! "$PY" -c 'import llama_cpp' 2>/dev/null; then
+      note "the offline model needs llama-cpp-python (compiles from source, 10-20 min)"
+      note "installing it now; this is the slow step, not the download"
+      "$PY" -m pip install --quiet llama-cpp-python || {
+        echo "error: could not install llama-cpp-python." >&2
+        echo "  try: $PY -m pip install llama-cpp-python" >&2
+        echo "  or skip the local model and use a key: export NVIDIA_API_KEY=nvapi-..." >&2
+        exit 1
+      }
+    fi
     note "fetching + verifying the pinned weights (~30 s, 397 MB)"
     "$PY" scripts/fetch_model.py --models models
   fi
+fi
+
+# If weights are on disk but the runtime is not, say so now, in one line, with
+# the fix - rather than letting the scenario step discover it.
+if compgen -G "models/*.gguf" >/dev/null && ! "$PY" -c 'import llama_cpp' 2>/dev/null; then
+  note "weights are present but llama-cpp-python is not installed."
+  note "  $PY -m pip install llama-cpp-python     # or use --mode scripted"
 fi
 # Ask the same code the product uses, so the demo cannot disagree with it.
 BACKEND_INFO="$("$PY" - "$MODE" <<'PY'

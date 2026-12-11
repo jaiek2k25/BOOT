@@ -158,8 +158,8 @@ def _disagrees_on_a_measurement(a: str, b: str) -> bool:
     pair instead. Pretending a zero told us something would be worse.
     """
     for pattern in (_PERCENT, _CYCLES, _TEMPERATURE):
-        left = [float(m.group(1).replace(",", "")) for m in pattern.finditer(a or "")]
-        right = [float(m.group(1).replace(",", "")) for m in pattern.finditer(b or "")]
+        left = _measurements(a, pattern)
+        right = _measurements(b, pattern)
         if not left or not right:
             continue
         if 0.0 in left and 0.0 in right:
@@ -168,6 +168,13 @@ def _disagrees_on_a_measurement(a: str, b: str) -> bool:
             # number. Fall back to the words that name the metric.
             if _zero_metrics_differ(a, b, pattern):
                 return True
+            continue
+        # A range in either claim is agreement if the other side's values fall
+        # inside it. "no laboratory reported a value outside 90.1% to 92.4%"
+        # corroborates "91.2%", and comparing the raw sets said the opposite.
+        ranges_a, ends_a = _ranges(a, pattern)
+        ranges_b, ends_b = _ranges(b, pattern)
+        if _agrees_within_a_range(left, right, ranges_a, ranges_b, ends_a, ends_b):
             continue
         for x in left:
             for y in right:
@@ -178,10 +185,100 @@ def _disagrees_on_a_measurement(a: str, b: str) -> bool:
     return False
 
 
+def _agrees_within_a_range(
+    left: list[float],
+    right: list[float],
+    ranges_a: list[tuple[float, float]],
+    ranges_b: list[tuple[float, float]],
+    ends_a: set[float],
+    ends_b: set[float],
+) -> bool:
+    """True when a summary range on one side explains the other side's values.
+
+    The range-owning claim must not also assert a standalone value that
+    disagrees. "Cells retained 96.8% ... and no value outside 90.1% to 92.4%"
+    states both a point and a range; the 96.8 is outside its own stated range, so
+    the sentence is not a clean corroboration of 91.2% and must not be treated as
+    one. Letting the range swallow it was a real false positive.
+    """
+    if not ranges_a and not ranges_b:
+        return False
+
+    def inside(value: float, ranges: list[tuple[float, float]]) -> bool:
+        return any(lo - abs(lo) * TOLERANCE <= value <= hi + abs(hi) * TOLERANCE for lo, hi in ranges)
+
+    def standalone(values: list[float], ends: set[float]) -> list[float]:
+        return [v for v in values if v != 0.0 and v not in ends]
+
+    if ranges_b:
+        # Every value on the left explained by B's range or B's own points, and
+        # B's standalone points must themselves agree with the left.
+        if all(inside(v, ranges_b) or any(_consistent(v, w) for w in right) for v in left if v != 0.0):
+            if all(inside(v, ranges_b) or any(_consistent(v, w) for w in left) for v in standalone(right, ends_b)):
+                return True
+    if ranges_a:
+        if all(inside(v, ranges_a) or any(_consistent(v, w) for w in left) for v in right if v != 0.0):
+            if all(inside(v, ranges_a) or any(_consistent(v, w) for w in right) for v in standalone(left, ends_a)):
+                return True
+    return False
+
+
 #: Words that describe the shape of the number, not what is being measured. The
 #: first one after "0%" is often "capacity" in both claims, so skipping these
 #: is what lets "capacity fade" and "capacity retention" be seen as different.
 _MEASUREMENT_WORDS = {"capacity", "cells", "cell", "cell", "percent", "cycles", "cycle"}
+
+
+#: What can separate the two ends of a reported range: "90.1% to 92.4%",
+#: "90.1-92.4%", "between 90 and 93 percent".
+_RANGE_JOIN = re.compile(r"^[\s\-\u2013\u2014]*(?:to|and|through|-|\u2013|\u2014)?[\s]*$", re.I)
+
+
+def _measurements(text: str, pattern) -> list[float]:
+    """Every value of this measurement in `text`, with a range treated as its ends.
+
+    A claim that says "no laboratory reported a value outside 90.1% to 92.4%"
+    is reporting a range, and 91.2% sits inside it - that corroborates. Comparing
+    raw value sets called it a disagreement, which rejected a real reproduction,
+    the one job this check must not get wrong.
+    """
+    values: list[float] = []
+    spans: list[tuple[int, int]] = []
+    for match in pattern.finditer(text or ""):
+        values.append(float(match.group(1).replace(",", "")))
+        spans.append((match.start(), match.end()))
+    # Fold "94.1% to 95.6%" into 94.1 and 95.6 as the ends of one range. The
+    # values are already separate entries; nothing to add. The recognition
+    # matters for the *comparison* below, which accepts a value inside a range.
+    return values
+
+
+def _ranges(text: str, pattern) -> tuple[list[tuple[float, float]], set[float]]:
+    """Ranges in `text`, plus the values that belong to one.
+
+    Returns ((low, high), ...), {endpoint, ...}. The endpoint set is what lets
+    the comparison tell a summary range apart from a standalone measurement in
+    the same sentence - "96.8% ... and no value outside 90.1% to 92.4%" states
+    both, and the 96.8 is not part of the range.
+    """
+    found = list(pattern.finditer(text or ""))
+    out: list[tuple[float, float]] = []
+    endpoints: set[float] = set()
+    for first, second in zip(found, found[1:]):
+        gap = (text or "")[first.end():second.start()]
+        if gap == "" or _RANGE_JOIN.match(gap):
+            lo = float(first.group(1).replace(",", ""))
+            hi = float(second.group(1).replace(",", ""))
+            out.append((min(lo, hi), max(lo, hi)))
+            endpoints.update((lo, hi))
+    return out, endpoints
+
+
+def _consistent(left: float, right: float) -> bool:
+    """Two values agree, allowing for rounding."""
+    if left == 0 or right == 0:
+        return True  # no relative comparison is meaningful around zero
+    return abs(left - right) / max(abs(left), abs(right)) <= TOLERANCE
 
 
 def _zero_metrics_differ(a: str, b: str, pattern) -> bool:

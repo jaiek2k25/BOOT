@@ -275,3 +275,51 @@ def test_a_zero_is_judged_by_the_word_after_it_not_the_number():
         "Cells showed 0% capacity fade at 2C.",
         "Cells showed 0% capacity fade at 2C.",
     ) >= 0.5
+
+
+def test_a_value_inside_a_reported_range_corroborates():
+    """Found by walking the demo with the real model, not by a unit test.
+
+    The model summarised three papers as "no laboratory reported a value outside
+    90.1% to 92.4%" and the matcher scored it 0.0 against "91.2%" - so a real
+    reproduction was rejected as a conflict. This is the one job the check must
+    not get wrong in the safe direction; refusing everything is not safety.
+    """
+    from core.memory import _overlap
+
+    point = "LFP cells retained 91.2% of initial capacity after 1200 cycles."
+    summary = (
+        "All four laboratories agreed closely. Cells retained 91.2% of initial "
+        "capacity after 1200 cycles in the pooled dataset, and no laboratory "
+        "reported a value outside 90.1% to 92.4%."
+    )
+    assert _overlap(point, summary) >= 0.5
+
+
+def test_a_range_does_not_swallow_a_disagreeing_point():
+    """The other half, and the first version of the fix failed it.
+
+    "96.8% ... and no value outside 90.1% to 92.4%" states a point *and* a
+    range, and the point is outside its own range. Treating the sentence as a
+    clean corroboration of 91.2% because 91.2 falls inside the range let a
+    disagreement through - a false positive, which is the dangerous direction.
+    """
+    from core.memory import _overlap
+
+    point = "Cells retained 91.2% of initial capacity after 1200 cycles."
+    contradictory = (
+        "Cells retained 96.8% of initial capacity after 1200 cycles and no value "
+        "outside 90.1% to 92.4%."
+    )
+    assert _overlap(point, contradictory) == 0.0
+
+
+def test_a_point_and_a_consistent_range_in_one_claim_still_corroborate():
+    from core.memory import _overlap
+
+    point = "Cells retained 91.2% of initial capacity after 1200 cycles."
+    agreeing = (
+        "Cells retained 91.2% of initial capacity after 1200 cycles; no lab "
+        "outside 90.1% to 92.4%."
+    )
+    assert _overlap(point, agreeing) >= 0.5
