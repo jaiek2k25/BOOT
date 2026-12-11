@@ -175,13 +175,23 @@ print("  imports    : ok")
 ' ) || SETUP_OK=0
 
 if [ "$SETUP_OK" -eq 1 ]; then
-  ( cd "$PREFIX" && "$PREFIX/.venv/bin/python" agent_core.py --backend scripted --json >/dev/null 2>&1 ) \
-    && note "self-check  : 4/4 scenarios pass" \
-    || note "self-check  : FAILED — run it yourself to see why:
-      cd $PREFIX && .venv/bin/python agent_core.py --backend scripted"
+  if ( cd "$PREFIX" && "$PREFIX/.venv/bin/python" agent_core.py --backend scripted >/dev/null 2>&1 ); then
+    note "self-check  : 4/4 scenarios pass"
+  else
+    # An install that reports success while its own self-check fails is the
+    # exact failure this product exists to refuse. Say it failed, and say how
+    # to see why - a buyer should never learn this from a support thread.
+    printf '\n'
+    fail "the installation is not working: the self-check failed.
+  See the error yourself:
+      cd $PREFIX && .venv/bin/python agent_core.py --backend scripted
+
+  This is a bug in BOOT, not something you did. Send the output above."
+  fi
 else
-  fail "the installation is not importable. This is a bug; please report it with
-  the output of:  $PREFIX/.venv/bin/python -c 'import core.harness'"
+  fail "the installation is not importable. This is a bug in BOOT.
+  See the error yourself:
+      cd $PREFIX && .venv/bin/python -c 'import core.harness'"
 fi
 
 say "Installed"

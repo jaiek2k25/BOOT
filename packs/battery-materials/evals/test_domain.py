@@ -130,7 +130,7 @@ def test_new_claims_enter_at_quarantine():
 def test_plating_threshold_statement_is_supported_by_corpus():
     """Two independent fixtures agree on ~1.5C at 25 C. A summary that says
     "any fast charge plates" contradicts the corpus and must fail review."""
-    fixtures = ROOT / "tests" / "fixtures" / "papers"
+    fixtures = ROOT / "packs" / "battery-materials" / "documents"
     texts = [p.read_text(encoding="utf-8") for p in fixtures.glob("*.txt")]
     mentions = sum(1 for t in texts if "1.5C" in t)
     assert mentions >= 2, "corpus no longer corroborates the 1.5C threshold"
@@ -140,7 +140,7 @@ def test_corpus_keeps_temperature_and_rate_separable():
     """Degradation claims in this domain are jointly conditioned on rate and
     temperature. A summary that drops the temperature qualifier is wrong even if
     the numbers are right."""
-    fixtures = ROOT / "tests" / "fixtures" / "papers"
+    fixtures = ROOT / "packs" / "battery-materials" / "documents"
     text = (fixtures / "thermal_management.txt").read_text(encoding="utf-8")
     assert "degrees Celsius" in text
     assert "2C" in text
@@ -149,7 +149,7 @@ def test_corpus_keeps_temperature_and_rate_separable():
 def test_retention_numbers_are_not_conflated():
     """91.2% is 2C at 25 C; 94.5% is 2C at 10 C; 96.8% is 0.5C at 25 C.
     Conflating these is the single most likely extraction error."""
-    fixtures = ROOT / "tests" / "fixtures" / "papers"
+    fixtures = ROOT / "packs" / "battery-materials" / "documents"
     fast = (fixtures / "lfp_fast_charge.txt").read_text(encoding="utf-8")
     thermal = (fixtures / "thermal_management.txt").read_text(encoding="utf-8")
     slow = (fixtures / "sei_growth.txt").read_text(encoding="utf-8")

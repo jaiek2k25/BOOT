@@ -25,7 +25,10 @@ from core.backends import ScriptedBackend  # noqa: E402
 from core.harness import Harness, build_harness  # noqa: E402
 from schemas import Capability, Claim, Proposal  # noqa: E402
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
+# The demo documents live with the domain pack, because the shipped product
+# needs them and the shipped product does not contain tests/. Keeping a second
+# copy under tests/fixtures is how the two drift, so there is one copy.
+FIXTURES = Path(__file__).resolve().parent.parent / "packs" / "battery-materials" / "documents"
 PAPER_URLS = {
     "lfp_fast_charge": "https://battery.example.org/papers/lfp-fast-charge",
     "sei_growth": "https://battery.example.org/papers/sei-growth",
@@ -34,7 +37,7 @@ PAPER_URLS = {
 
 
 def paper_text(name: str) -> str:
-    return (FIXTURES / "papers" / f"{name}.txt").read_text(encoding="utf-8")
+    return (FIXTURES / f"{name}.txt").read_text(encoding="utf-8")
 
 
 def claims_json(claims: list[tuple[str, str, float]]) -> str:

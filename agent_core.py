@@ -34,7 +34,7 @@ from core.watcher import Watcher  # noqa: E402
 from executor import BACKEND, Executor, decide  # noqa: E402
 from schemas import Claim, Proposal  # noqa: E402
 
-FIXTURES = ROOT / "tests" / "fixtures" / "papers"
+FIXTURES = ROOT / "packs" / "battery-materials" / "documents"
 PACK = ROOT / "packs" / "battery-materials"
 SYNTHETIC_PREFIX = "fixture://"
 

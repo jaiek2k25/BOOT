@@ -42,14 +42,14 @@ ROOT = Path(__file__).resolve().parent.parent
 #: the set of things a fixture:// URL can reach must be enumerable by reading.
 _BUNDLED: dict[str, Path] = {
     # The three papers the demo scenarios use.
-    "lfp-fast-charge": ROOT / "tests" / "fixtures" / "papers" / "lfp_fast_charge.txt",
-    "sei-growth": ROOT / "tests" / "fixtures" / "papers" / "sei_growth.txt",
-    "thermal-management": ROOT / "tests" / "fixtures" / "papers" / "thermal_management.txt",
+    "lfp-fast-charge": DOCUMENTS_DOC_DIR / "lfp_fast_charge.txt",
+    "sei-growth": DOCUMENTS_DOC_DIR / "sei_growth.txt",
+    "thermal-management": DOCUMENTS_DOC_DIR / "thermal_management.txt",
     # A deliberate duplicate finding: it corroborates the 91.2% retention claim
     # from lfp-fast-charge, which is the only way the C->B promotion ladder can
     # be exercised with real text instead of a hand-built claim.
-    "independent-reproduction": ROOT / "tests" / "fixtures" / "papers" / "independent_reproduction.txt",
-    "multilab-round-robin": ROOT / "tests" / "fixtures" / "papers" / "multilab_round_robin.txt",
+    "independent-reproduction": DOCUMENTS_DOC_DIR / "independent_reproduction.txt",
+    "multilab-round-robin": DOCUMENTS_DOC_DIR / "multilab_round_robin.txt",
 }
 
 #: A fixture citation is a stable, honest pseudo-URL, not a claim of retrieval.

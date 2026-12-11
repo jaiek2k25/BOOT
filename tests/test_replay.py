@@ -211,7 +211,8 @@ def test_document_furniture_is_not_a_claim():
     from core.reader import Reader
 
     for name in ("lfp_fast_charge", "sei_growth", "thermal_management"):
-        path = __import__("pathlib").Path(__file__).parent / "fixtures" / "papers" / f"{name}.txt"
+        path = (__import__("pathlib").Path(__file__).parent.parent
+                / "packs" / "battery-materials" / "documents" / f"{name}.txt")
         text = path.read_text(encoding="utf-8")
         claims = Reader(ExtractiveReader()).read(text, f"fixture://{name}")
         assert claims, name

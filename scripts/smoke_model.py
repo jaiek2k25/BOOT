@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-FIXTURES = ROOT / "tests" / "fixtures" / "papers"
+FIXTURES = ROOT / "packs" / "battery-materials" / "documents"
 URL = "https://battery.example.org/papers/lfp-fast-charge"
 
 
