@@ -430,3 +430,27 @@ def test_the_ui_offers_a_local_pdf_and_ingests_it(monkeypatch, tmp_path):
     response = http.post(f"/ingest?token={token}", data={"paper": "local-paper"})
     assert response.status_code == 200, response.text
     assert response.json()["url"] == "paper://local-paper"
+
+
+def test_the_ui_writes_its_database_and_notes_next_to_the_app_not_the_cwd(
+    monkeypatch, tmp_path
+):
+    """`boot --ui` from /tmp used to create /tmp/boot-memory.db and /tmp/notes.
+
+    Every path was relative to the process's working directory, so an installed
+    product scattered its data wherever the shell happened to be - impossible to
+    back up, impossible to find. Found by running the installed command from an
+    unrelated directory.
+    """
+    from inspect import getsource
+
+    from core.ui import app as ui_module
+
+    source = getsource(ui_module.serve)
+    # The paths must be derived from the module's own location.
+    assert 'Path(__file__).resolve()' in source
+    assert 'root / "boot-memory.db"' in source
+    assert 'root / "models"' in source
+    assert 'memory_path="boot-memory.db"' not in source, "still relative to cwd"
+    # And the caller may override, but the default must not be a bare name.
+    assert 'port_file: str | None = None' in source

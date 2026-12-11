@@ -33,6 +33,7 @@ import hmac
 import html
 import re
 import secrets
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
@@ -514,7 +515,7 @@ def create_app(*, token: str, state_provider, attested: bool | None = None) -> F
 
 def serve(
     state_provider=None,
-    port_file: str = "boot-ui.endpoint",
+    port_file: str | None = None,
     *,
     mode: str = "auto",
     host: str = LOOPBACK_BIND,
@@ -533,14 +534,23 @@ def serve(
     from core.harness import build_harness
     from core.runtime import default_allowlist, select_backends
 
+    # Resolve every on-disk path against the install directory, not the
+    # directory the user happened to be standing in. `boot --ui` from /tmp used
+    # to create /tmp/boot-memory.db and /tmp/notes - data scattered wherever the
+    # shell was, impossible to back up and impossible to find again.
+    root = Path(__file__).resolve().parent.parent.parent
+    if port_file is None:
+        port_file = str(root / "boot-ui.endpoint")
+
     if state_provider is None:
-        selection = select_backends("models", mode=mode)
+        selection = select_backends(root / "models", mode=mode)
         # Without an allowlist the "read a paper" path raises before it even
         # looks at the URL. The UI is useless without one, and the pack's
         # source tiers are the natural default.
         allowlist = default_allowlist()
         harness = build_harness(
-            memory_path="boot-memory.db",
+            memory_path=str(root / "boot-memory.db"),
+            data_root=str(root),
             reader_backend=selection.reader,
             planner_backend=selection.planner,
             allowlist=allowlist,
