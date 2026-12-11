@@ -114,3 +114,25 @@ def test_the_paper_scheme_is_distinct_from_a_fixture(papers_dir):
     assert not local_sources.is_fixture("paper://x")
     assert local_sources.is_fixture("fixture://x")
     assert not local_sources.is_local_pdf("fixture://x")
+
+
+def test_bundled_documents_resolve_against_the_install_not_the_cwd(monkeypatch, tmp_path):
+    """An installed copy looked for its papers in ./packs/.
+
+    DOCUMENTS_DOC_DIR was a relative Path, so `boot --ui` started from /tmp
+    tried /tmp/packs/battery-materials/documents/ and reported "bundled document
+    missing from this checkout" while the file sat in the install directory.
+    Found by installing the product and reading a paper, which is the only way
+    a relative default reveals itself.
+    """
+    from core import local_sources
+
+    assert local_sources.DOCUMENTS_DOC_DIR.is_absolute()
+    # And every bundled name must actually exist where the map says it does.
+    for name in local_sources.names():
+        path = local_sources.resolve(f"fixture://{name}")
+        assert path.is_file(), f"{name} -> {path} is missing"
+
+    # Changing directory must not change the answer.
+    monkeypatch.chdir(tmp_path)
+    assert local_sources.read("fixture://lfp-fast-charge").strip()

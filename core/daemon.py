@@ -60,11 +60,16 @@ def check_attestation(payload_root: Path, public_key_path: Path) -> tuple[bool, 
     return result.ok, result.reason
 
 
+#: The install root, derived from this file rather than the working directory.
+#: `boot` must work when started from anywhere, so no default path may be relative.
+ROOT = Path(__file__).resolve().parent.parent
+
+
 def select_selection(models_dir: Path | None = None):
     """The full Selection, so callers keep the label as well as the backends."""
     from core.runtime import select_backends as resolve
 
-    selection = resolve(models_dir or Path("models"), mode="auto")
+    selection = resolve(models_dir or ROOT / "models", mode="auto")
     if selection.kind == "scripted":
         log.warning("serving with the scripted backend: %s", selection.note)
     else:

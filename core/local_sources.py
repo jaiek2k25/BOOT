@@ -33,10 +33,15 @@ from pathlib import Path
 
 SCHEME = "fixture://"
 
-#: Where bundled documents live, relative to the repository root.
-DOCUMENTS_DOC_DIR = Path("packs") / "battery-materials" / "documents"
-
 ROOT = Path(__file__).resolve().parent.parent
+
+#: Where bundled documents live. Absolute, derived from this file's location.
+#:
+#: It was a relative path, so an installed copy looked for the papers in
+#: ./packs/ - i.e. in whatever directory the user was standing in. The installed
+#: app reported "bundled document missing from this checkout" while the document
+#: was sitting in the install directory the whole time.
+DOCUMENTS_DOC_DIR = ROOT / "packs" / "battery-materials" / "documents"
 
 #: Static name -> path map. Adding a document is a code change on purpose:
 #: the set of things a fixture:// URL can reach must be enumerable by reading.
